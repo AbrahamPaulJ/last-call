@@ -118,6 +118,24 @@ cubes. The weather container replays real Open-Meteo readings for Harrisburg, re
 The page opens without a login because it is a demo. It runs with its own IRIS role, which can use SCO's tables and nothing else on the server.
 Do not put it on an open network like this.
 
+### Or with IPM, into an SCO you already run
+
+The SCO image comes without IPM, and IPM can not be installed in the `SC` namespace directly
+([sco-bug-reports#33](https://github.com/intersystems-community/sco-bug-reports/issues/33)). Install it in `%SYS` and map it. In an IRIS terminal:
+
+```
+set $namespace = "%SYS"
+set r = ##class(%Net.HttpRequest).%New(), r.Server = "pm.community.intersystems.com", r.SSLConfiguration = "ISC.FeatureTracker.SSL.Config"
+do r.Get("/packages/zpm/latest/installer"), $system.OBJ.LoadStream(r.HttpResponse.Data, "c")
+zpm "enable -map -globally"
+set $namespace = "SC"
+zpm "load /path/to/last-call"
+do ##class(LastCall.Setup).InstallFromPackage()
+```
+
+The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.0.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock that is
+already in SCO stays as it is. Only an empty SCO gets the CrunchCo files. The weather then comes live from Open-Meteo.
+
 ## Tests
 
 ```bash
@@ -147,7 +165,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Business Intelligence Visualization | | |
 | Embedded Python | [planner.py](python/lastcall/planner.py), [service.py](python/lastcall/service.py), [load_data.py](python/lastcall/load_data.py), called from [Planner.cls](src/LastCall/Planner.cls) | + |
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
-| IPM Package Deployment | | |
+| IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
 | Online Demo | | |
 | Implement an InterSystems Community Idea | | |
 | Find a Bug in Supply Chain Orchestrator | | |
