@@ -20,7 +20,11 @@ def call(method, path, body=None):
         with urllib.request.urlopen(request, timeout=60) as reply:
             return reply.status, json.loads(reply.read())
     except urllib.error.HTTPError as error:
-        return error.code, json.loads(error.read())
+        text = error.read()
+        try:
+            return error.code, json.loads(text)
+        except ValueError:  # the web server itself refused the address
+            return error.code, {"error": text.decode(errors="replace")[:200]}
 
 
 def get(path):

@@ -21,19 +21,22 @@ def _taken(decisions, lots):
 
 
 def _sentence(lines, names):
-    """'1,000 to the outlet store by Sun Dec 13 and 200 more by Wed Dec 16, 39 to the food bank by Sat Dec 19'"""
-    words = {"outlet": "to the outlet store", "staff": "to the staff shop", "foodbank": "to the food bank", "bin": "in the bin",
+    """'1,000 to the discount grocer by Fri Dec 11, 39 to the food bank by Fri Dec 18, book the pickup by Thu Dec 17'"""
+    words = {"outlet": "to the discount grocer", "staff": "to the staff shop", "foodbank": "to the food bank", "bin": "in the bin",
              "basket": "into short-life baskets"}
-    parts = {}
+    parts = []
     for line in lines:
         units, by = format(line["units"], ","), nice(planner.day(line["by"]))
         if line["channel"] == "recheck":
-            parts["recheck"] = ["keep %s until someone has checked the printed date" % units]
-        elif line["channel"] in parts:
-            parts[line["channel"]].append("%s more by %s" % (units, by))
+            parts.append("keep %s until someone has checked the printed date" % units)
+        elif line["channel"] == "bin" and line.get("askFirst"):
+            parts.append("ask the food bank about %s first, bin them if they say no" % units)
         else:
-            parts[line["channel"]] = ["%s %s by %s" % (units, words.get(line["channel"], "to " + names[line["channel"]].lower()), by)]
-    text = ", ".join(" and ".join(p) for p in parts.values())
+            text = "%s %s by %s" % (units, words.get(line["channel"], "to " + names[line["channel"]].lower()), by)
+            if line.get("bookBy"):
+                text += ", book the pickup by %s" % nice(planner.day(line["bookBy"]))
+            parts.append(text)
+    text = ", ".join(parts)
     return text[0].upper() + text[1:]
 
 
@@ -41,43 +44,58 @@ def _money(amount):
     return "$%.2f" % (amount + 1e-9)
 
 
+LABEL = "Check whether the label is a best-by or a use-by date."
+
+
+def _ask(lot, channels, today):
+    """Food that is past its date or too close to it for a normal pickup: the food bank decides, not we."""
+    return lot["category"] != planner.PACKAGING and not planner.is_open(
+        next(c for c in channels if c["uid"] == "foodbank"), lot["expires"], today)
+
+
 def _why(lot, lines, channels, names, today, recipes):
-    """One sentence Sam can check."""
+    """One or two sentences Sam can check."""
     by = {c["uid"]: c for c in channels}
-    basket = next((line for line in lines if line["channel"] == "basket"), None)
-    got = {line["channel"] for line in lines}
-    left = (planner.day(lot["expires"]) - today).days
+    got = {line["channel"]: line for line in lines}
+    expires = planner.day(lot["expires"])
     if "recheck" in got:
         return "Boxes and wrap do not go stale. Look at them before anyone throws them away."
-    if left < 0:
-        return "Expired %s. Nobody may sell or give it away." % nice(planner.day(lot["expires"]))
-    if "bin" in got:
-        return "Too late for the food bank, which needs %d days." % by["foodbank"]["minDaysLeft"]
-    buyers = [c for c in channels if c["uid"] != "basket" and planner.pay_each(c, lot["unitCost"]) > 0]
+    if expires < today:
+        return "The date on the pack was %s. Only the food bank can say if it still takes this. %s" % (nice(expires), LABEL)
+    text = []
+    buyers = [c for c in channels if planner.is_on(c) and c["uid"] != "basket" and planner.pay_each(c, lot["unitCost"]) > 0]
     paid = [c for c in buyers if c["uid"] in got]
-    if basket:
-        parts = ", ".join(sorted(names[i].split(" (")[0].lower() for i in recipes[basket["product"]]["parts"]))
-        extra = "%d short-life baskets can be packed from stock we would give away: %s, with %s. Your price for them: %g%% of the list price" % (
-            basket["baskets"], names[basket["product"]], parts, by["basket"]["payPercent"])
-    if not paid and not basket:
-        closed = [c["name"].lower() for c in buyers if planner.last_day(c, lot["expires"]) < today]
-        full = [c["name"].lower() for c in buyers if planner.last_day(c, lot["expires"]) >= today]
-        parts = (["too late for the %s" % " and ".join(closed)] if closed else []) + (
-            ["older lots already fill the %s" % " and ".join(full)] if full else [])
-        text = "; ".join(parts) or "no channel pays for it"
-        return text[0].upper() + text[1:] + "."
-    text = " and ".join("%s pays %s each" % (c["name"], _money(planner.pay_each(c, lot["unitCost"]))) for c in paid)
-    if not paid:
-        return extra + "."
-    if "foodbank" in got or basket:
-        text += ", up to %s weekly limit" % ("its" if len(paid) == 1 else "their")
-        text += ". " + (extra if basket else "The rest goes to the food bank")
-    return text + "."
+    rest = "foodbank" in got or "basket" in got or "bin" in got
+    if paid:
+        text.append(" and ".join("%s pays %s each" % (c["name"], _money(planner.pay_each(c, lot["unitCost"]))) for c in paid) + (
+            ", up to %s weekly limit" % ("its" if len(paid) == 1 else "their") if rest else ""))
+    else:
+        closed = [c["name"].lower() for c in buyers if not planner.is_open(c, lot["expires"], today)]
+        small = [c["name"].lower() for c in buyers if planner.is_open(c, lot["expires"], today) and lot["units"] < (c.get("minUnits") or 0)]
+        full = [c["name"].lower() for c in buyers if c["name"].lower() not in closed + small]
+        why = (["too late for the %s" % " and ".join(closed)] if closed else []) + (
+            ["too few units for a trip to the %s" % " and ".join(small)] if small else []) + (
+            ["other lots already fill the %s" % " and ".join(full)] if full else [])
+        text.append("; ".join(why) or "no channel pays for it")
+    if "basket" in got:
+        line = got["basket"]
+        parts = ", ".join(sorted(names[i].split(" (")[0].lower() for i in recipes[line["product"]]["parts"]))
+        text.append("%d short-life baskets can be packed from stock we would give away: %s, with %s. Your price for them: %g%% of the list price" % (
+            line["baskets"], names[line["product"]], parts, by["basket"]["payPercent"]))
+    if "bin" in got:
+        text.append("Too late to book a normal food bank pickup, so ask them first. " + LABEL[:-1])
+    elif "foodbank" in got and paid:
+        text.append("The rest goes to the food bank")
+    return ". ".join(t[0].upper() + t[1:] for t in text) + "."
 
 
 def price(lot, split, channels, today, taken, recommended=()):
-    """Turn Sam's own split {channel: units} into lines with a last day and money. Raises ValueError with a plain message."""
+    """Turn Sam's own split {channel: units} into one line per channel. Raises ValueError with a plain message.
+
+    Going over a weekly limit or under a minimum is Sam's call: the buyer may have agreed to it.
+    """
     by = {c["uid"]: c for c in channels}
+    planned = {line["channel"]: line for line in recommended}
     lines, total = [], 0
     for uid, units in split.items():
         if uid not in by:
@@ -88,36 +106,27 @@ def price(lot, split, channels, today, taken, recommended=()):
         total += units
         if not units:
             continue
-        channel, expires = by[uid], planner.day(lot["expires"])
+        channel = by[uid]
+        if not planner.is_on(channel):
+            raise ValueError("%s is switched off." % channel["name"])
         if uid == "basket":  # only what the other parts allow
-            offer = [line for line in recommended if line["channel"] == "basket"]
-            if units > sum(line["units"] for line in offer):
-                raise ValueError("Short-life baskets can use at most %s units of this lot." % format(sum(line["units"] for line in offer), ","))
-            for line in offer:
-                use = min(units, line["units"])
-                if use:
-                    lines.append(dict(line, units=use, cash=round(line["cash"] * use / line["units"], 2)))
-                    units -= use
-            continue
-        if uid in ("bin", "recheck"):
-            lines.append(planner._line(channel, units, max(today, expires), lot["unitCost"] if uid != "bin" else 0))
-            continue
-        end = planner.last_day(channel, lot["expires"])
-        if end < today or expires < today:
-            raise ValueError("%s needs %d days left. This lot has %d." % (
-                channel["name"], channel["minDaysLeft"], (expires - today).days))
-        week = planner.week_of(today)
-        while units:
-            room = units
-            last_week = week + timedelta(weeks=1) > end
-            if channel["weeklyLimit"] is not None and not last_week:
-                room = min(units, max(0, channel["weeklyLimit"] - sum(
-                    t["units"] for t in taken if (t["channel"], t["item"], t["week"]) == (uid, lot["item"], week.isoformat()))))
-            if room:
-                sunday = end if channel["weeklyLimit"] is None else min(end, week + timedelta(days=6))
-                lines.append(planner._line(channel, room, sunday, lot["unitCost"], week))
-                units -= room
-            week += timedelta(weeks=1)
+            offer = planned.get("basket", {"units": 0})
+            if units > offer["units"]:
+                raise ValueError("Short-life baskets can use at most %s units of this lot." % format(offer["units"], ","))
+            lines.append(dict(offer, units=units, cash=round(offer["cash"] * units / offer["units"], 2)))
+        elif uid == "bin":
+            line = planner.bin_line(channel, units, lot["expires"], today)
+            lines.append(line if _ask(lot, channels, today) else {k: v for k, v in line.items() if k != "askFirst"})
+        elif uid == "recheck":
+            lines.append(planner._line(channel, units, planner.work_day_after(today), 0))
+        elif uid == "foodbank" and _ask(lot, channels, today):  # Sam asked and they said yes
+            lines.append(dict(planner._line(channel, units, planner.first_day(channel, today), lot["unitCost"]), askFirst=True))
+        elif not planner.is_open(channel, lot["expires"], today):
+            raise ValueError("%s needs %d days left on a working day. This lot has %d." % (
+                channel["name"], channel["minDaysLeft"], (planner.day(lot["expires"]) - today).days))
+        else:
+            end = planner.day(planned[uid]["by"]) if uid in planned else planner.last_day(channel, lot["expires"])
+            lines.append(planner._line(channel, units, end, lot["unitCost"]))
     if total != lot["units"]:
         raise ValueError("The split adds up to %s units, the lot has %s." % (format(total, ","), format(lot["units"], ",")))
     return sorted(lines, key=lambda l: (l["by"], l["channel"]))
@@ -125,26 +134,27 @@ def price(lot, split, channels, today, taken, recommended=()):
 
 def _describe(lot, lines, channels, names, today, recipes):
     """Everything the page shows for one lot."""
-    end = {c["uid"]: planner.last_day(c, lot["expires"]) for c in channels}
-    expires = planner.day(lot["expires"])
-    options = []
+    expires, packaging = planner.day(lot["expires"]), lot["category"] == planner.PACKAGING
+    ask, options = _ask(lot, channels, today), []
     for c in channels:
-        packaging = lot["category"] == planner.PACKAGING
-        if c["uid"] == "basket":
-            offer = [line for line in lines if line["channel"] == "basket"]
-            if offer:
-                units = sum(line["units"] for line in offer)
-                options.append({"channel": "basket", "open": True, "lastDay": offer[0]["by"], "most": units, "product": names[offer[0]["product"]],
-                                "each": round(sum(line["cash"] for line in offer) / units, 4)})
+        if not planner.is_on(c) or (c["uid"] == "recheck" and not packaging):
             continue
-        ok = (c["uid"] == "bin") or (c["uid"] == "recheck" and packaging) or (
-            c["uid"] not in ("bin", "recheck") and end[c["uid"]] >= today and expires >= today)
-        if c["uid"] != "recheck" or packaging:
-            options.append({"channel": c["uid"], "open": ok, "lastDay": end[c["uid"]].isoformat() if end[c["uid"]] else None,
-                            "each": planner.pay_each(c, lot["unitCost"])})
+        if c["uid"] == "basket":
+            offer = next((line for line in lines if line["channel"] == "basket"), None)
+            if offer:
+                options.append({"channel": "basket", "open": True, "lastDay": offer["by"], "most": offer["units"], "product": names[offer["product"]],
+                                "each": round(offer["cash"] / offer["units"], 4)})
+            continue
+        end = planner.last_day(c, lot["expires"])
+        option = {"channel": c["uid"], "open": end is None or planner.is_open(c, lot["expires"], today),
+                  "lastDay": end.isoformat() if end else None, "each": planner.pay_each(c, lot["unitCost"])}
+        if c["uid"] == "foodbank" and ask:  # open, but only after they said yes
+            option.update(open=True, lastDay=None, askFirst=True)
+        options.append(option)
     return {"lot": lot["lot"], "lotNumber": lot["lotNumber"], "item": lot["item"], "name": lot["name"], "category": lot["category"],
             "units": lot["units"], "cost": round(lot["units"] * lot["unitCost"], 2), "unitCost": lot["unitCost"],
-            "expires": expires.isoformat(), "daysLeft": (expires - today).days, "lines": lines, "actBy": lines[0]["by"],
+            "expires": expires.isoformat(), "daysLeft": (expires - today).days, "lines": lines, "actBy": planner.act_by(lines),
+            "askFirst": any(line["channel"] == "bin" and line.get("askFirst", False) for line in lines),
             "cash": round(sum(l["cash"] for l in lines), 2), "summary": _sentence(lines, names),
             "why": _why(lot, lines, channels, names, today, recipes), "options": options}
 
@@ -153,6 +163,70 @@ def _state():
     today = planner.day(store.today())
     channels, decisions = store.channels(), store.decisions()
     return today, channels, dict(store.products(), **{c["uid"]: c["name"] for c in channels}), decisions, store.lots()
+
+
+RANGE = (10, 20, 30)  # percent of cost a local discount grocer may pay; nobody publishes a solid figure
+
+
+def _range(waiting, channels, today, taken, recipes):
+    """The money for the whole list, decided lots included, if the grocer pays less or more than Sam has set."""
+    out = []
+    for percent in RANGE:
+        tried = [dict(c, payPercent=float(percent)) if c["uid"] == "outlet" else c for c in channels]
+        grocer = next(c for c in tried if c["uid"] == "outlet")
+        money = planner.cash(planner.plan(waiting, tried, today, taken, recipes)) + sum(
+            t["units"] * planner.pay_each(grocer, t["unitCost"]) if t["channel"] == "outlet" else t["cash"] for t in taken)
+        out.append({"payPercent": percent, "cash": round(money, 2)})
+    return out
+
+
+def _drain(waiting, channels, today, taken, recipes):
+    """What the open lots still bring if Sam waits: one entry per working day, until waiting longer costs nothing more."""
+    out, when = [], today
+    for _ in range(25):
+        out.append({"day": when.isoformat(), "cash": planner.cash(planner.plan(waiting, channels, when, taken, recipes))})
+        when = planner.work_day_after(when + timedelta(days=1))
+    while len(out) > 2 and out[-1]["cash"] == out[-2]["cash"]:
+        out.pop()
+    return out
+
+
+def _messages(decided, lots, channels, today, place):
+    """One text per door for what is approved and not gone yet. Sam copies it into a mail or reads it out; the app sends nothing."""
+    by_lot, by = {l["lot"]: l for l in lots}, {c["uid"]: c for c in channels}
+    doors = {"outlet": [], "foodbank": [], "ask": []}
+    for d in decided:
+        if d["status"] == "approved" and d["lot"] in by_lot:
+            for line in json.loads(d["split"]):
+                key = "ask" if line["channel"] == "bin" and line.get("askFirst") else line["channel"]
+                if key in doors:
+                    doors[key].append((line["by"], by_lot[d["lot"]], line))
+
+    def rows(key, text):
+        found, when = [], None
+        for leave, lot, line in sorted(doors[key], key=lambda r: (r[0], r[1]["name"], r[1]["lot"])):
+            if leave != when and key != "ask":
+                found.append("%s %s:" % ("Pickup on" if key == "foodbank" else "By", nice(planner.day(leave))))
+            when = leave
+            found.append("- %s: %s units, date on the pack %s%s" % (lot["name"], format(line["units"], ","), nice(planner.day(lot["expires"])), text(lot)))
+        return found
+
+    out, sign = [], ["", "Sam, CrunchCo warehouse"]
+    count = lambda key: {"lots": len(doors[key]), "units": sum(r[2]["units"] for r in doors[key])}
+    if doors["outlet"]:
+        price_each = lambda lot: ", asking %s each" % _money(planner.pay_each(by["outlet"], lot["unitCost"]))
+        out.append(dict(count("outlet"), channel="outlet", title="Offer for the discount grocer", text="\n".join(
+            ["Hello,", "", "we have short-dated holiday snacks to sell, sealed and in their own packs. They are at %s." % place,
+             "Which of these would you take, and at what price?", ""] + rows("outlet", price_each) + sign)))
+    if doors["foodbank"]:
+        out.append(dict(count("foodbank"), channel="foodbank", title="Pickup request for the food bank", text="\n".join(
+            ["Hello,", "", "we would like to give away sealed snacks that are too close to their date for our stores.",
+             "Pickup address: %s. Can you pick them up on these days?" % place, ""] + rows("foodbank", lambda lot: "") + sign)))
+    if doors["ask"]:
+        out.append(dict(count("ask"), channel="foodbank", askFirst=True, title="Question for the food bank", text="\n".join(
+            ["Hello,", "", "these sealed snacks are past the date on the pack, or too close to it for a normal pickup.",
+             "Do you still take any of them? We bin what you cannot use. They are at %s." % place, ""] + rows("ask", lambda lot: "") + sign)))
+    return out
 
 
 def plan():
@@ -166,7 +240,7 @@ def plan():
     shown = sorted((_describe(l, result[l["lot"]], channels, names, today, recipes) for l in waiting),
                    key=lambda r: (r["actBy"], r["daysLeft"] >= 0, -r["cash"], r["name"], r["lot"]))
 
-    tomorrow = today + timedelta(days=3 if today.weekday() == 4 else 1)  # on a Friday the question is "can it wait until Monday?"
+    tomorrow = planner.work_day_after(today + timedelta(days=1))  # on a Friday the question is "can it wait until Monday?"
     later = planner.plan(waiting, channels, tomorrow, taken, recipes)
     binned = lambda r: planner.units_by_channel(r).get("bin", 0)
     bin_cost = next(c["costEach"] for c in channels if c["uid"] == "bin")
@@ -176,8 +250,10 @@ def plan():
     return json.dumps({
         "today": today.isoformat(), "storeDays": STORE_DAYS, "lots": shown, "channels": channels,
         "decided": [dict(d, split=json.loads(d["split"]), lotNumber=by_lot[d["lot"]]["lotNumber"], name=by_lot[d["lot"]]["name"],
-                         expires=by_lot[d["lot"]]["expires"][:10], late=d["status"] == "approved" and d["actBy"] < today.isoformat())
+                         expires=by_lot[d["lot"]]["expires"][:10], late=d["status"] == "approved" and min(line["by"] for line in json.loads(d["split"])) < today.isoformat())
                     for d in decisions if d["lot"] in by_lot],
+        "drain": _drain(waiting, channels, today, taken, recipes),
+        "messages": _messages(decisions, lots, channels, today, store.warehouse()),
         "totals": {
             "stockUnits": sum(l["units"] for l in lots),
             "goodButTooOld": {"units": sum(l["units"] for l in good), "lots": len(good),
@@ -186,6 +262,9 @@ def plan():
                         "cost": round(sum(l["units"] * l["unitCost"] for l in old) - sum(l["units"] * l["unitCost"] for l in good), 2)},
             "exactlyOnLimit": sum(l["units"] for l in lots if (planner.day(l["expires"]) - today).days == STORE_DAYS),
             "waiting": {"lots": len(waiting), "cash": planner.cash(result), "units": planner.units_by_channel(result)},
+            "askFirst": {"units": sum(line["units"] for lines in result.values() for line in lines if line["channel"] == "bin"),
+                         "lots": sum(any(line["channel"] == "bin" for line in lines) for lines in result.values())},
+            "range": _range(waiting, channels, today, taken, recipes),
             "doNothing": -round(sum(l["units"] for l in food) * bin_cost, 2),
             "decidedCash": round(sum(float(d["cash"] or 0) for d in decisions), 2),
             "wait": {"until": tomorrow.isoformat(), "cash": round(planner.cash(result) - planner.cash(later), 2),
@@ -216,7 +295,7 @@ def decide(request):
             same = count(lines) == count(recommended[uid])
         out.append({"lot": uid, "item": lot["item"], "split": json.dumps(lines, separators=(",", ":")),
                     "summary": _sentence(lines, names), "units": lot["units"], "cash": round(sum(l["cash"] for l in lines), 2),
-                    "actBy": lines[0]["by"], "asRecommended": int(same), "main": max(lines, key=lambda l: l["units"])["channel"]})
+                    "actBy": planner.act_by(lines), "asRecommended": int(same), "main": max(lines, key=lambda l: l["units"])["channel"]})
     return json.dumps(out)
 
 
@@ -234,10 +313,11 @@ def options(uid):
     out = [{"name": "Recommended split", "text": view["summary"], "cash": view["cash"], "days": max(0, (planner.day(view["actBy"]) - today).days),
             "recommended": 1}]
     for uid2 in ("foodbank", "bin"):
-        if next(o for o in view["options"] if o["channel"] == uid2)["open"] and {l["channel"] for l in lines} != {uid2}:
+        option = next(o for o in view["options"] if o["channel"] == uid2)
+        if option["open"] and not option.get("askFirst") and {l["channel"] for l in lines} != {uid2}:
             alone = price(lot, {uid2: lot["units"]}, channels, today, [])
             out.append({"name": "All to the " + names[uid2].lower(), "text": _sentence(alone, names),
-                        "cash": round(sum(l["cash"] for l in alone), 2), "days": max(0, (planner.day(alone[0]["by"]) - today).days),
+                        "cash": round(sum(l["cash"] for l in alone), 2), "days": max(0, (planner.day(planner.act_by(alone)) - today).days),
                         "recommended": 0})
     left = view["daysLeft"]
     title = "%s, lot %s: %s units %s" % (lot["name"], lot["lotNumber"], format(lot["units"], ","),
@@ -247,6 +327,16 @@ def options(uid):
                        "severity": 1 if left < 0 else 5 if left <= 7 else 3})
 
 
+def _sell_ahead(lots, need, today, until):
+    """Good stock that no store order and no demand plan uses before it gets too old for stores. Worth an offer while it is fresh."""
+    spare = nextinline.sell_ahead(lots, need, today, until, STORE_DAYS)
+    rows = [{"lot": l["lot"], "lotNumber": l["lotNumber"], "item": l["item"], "name": l["name"], "units": spare[l["lot"]], "of": l["units"],
+             "cost": round(spare[l["lot"]] * l["unitCost"], 2), "expires": l["expires"][:10], "daysLeft": (planner.day(l["expires"]) - today).days,
+             "storesUntil": (planner.day(l["expires"]) - timedelta(days=STORE_DAYS)).isoformat()}
+            for l in sorted(lots, key=lambda l: (l["expires"], l["lot"])) if spare.get(l["lot"])]
+    return {"units": sum(r["units"] for r in rows), "cost": round(sum(r["cost"] for r in rows), 2), "lots": rows}
+
+
 def next_in_line():
     today, _, _, _, lots = _state()
     names, bom, orders, until = store.products(), store.bom(), store.open_order_lines(), planner.day("2027-01-31")
@@ -254,6 +344,7 @@ def next_in_line():
     need = nextinline.daily_need(orders, store.forecast(), bom, today, until)
     transit, ordered = store.in_transit(), store.on_order()
     hold = nextinline.can_hold(lots, transit, ordered, need, today, STORE_DAYS)
+    trucks = store.trucks()
     out = []
     for lot in sorted(lots, key=lambda l: l["expires"]):
         left = (planner.day(lot["expires"]) - today).days
@@ -271,6 +362,8 @@ def next_in_line():
                "inTransit": transit.get(i, 0), "onOrder": ordered[i], "need": round(sum(need.get(i, {}).values())), "canHold": hold[i],
                "holdCost": round(hold[i] * cost.get(i, 0), 2)} for i in ordered]
     return json.dumps({"today": today.isoformat(), "until": until.isoformat(), "lots": out,
-                       "short": [{"product": names[p], "baskets": s["baskets"], "missing": {names[i]: n for i, n in s["missing"].items()}}
+                       "short": [{"product": names[p], "baskets": s["baskets"], "missing": {names[i]: n for i, n in s["missing"].items()},
+                                  "trucks": [dict(t, name=names[t["item"]], late=t["promised"] < today.isoformat()) for t in trucks if t["item"] in s["missing"]]}
                                  for p, s in short.items()],
+                       "sellAhead": _sell_ahead(lots, need, today, until),
                        "buying": sorted(buying, key=lambda b: -b["holdCost"])})

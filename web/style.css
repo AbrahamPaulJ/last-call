@@ -190,3 +190,6 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
   #print table { font-size: 12pt; }
   #print .box { width: 14pt; height: 14pt; border: 1.5pt solid #000; display: inline-block; }
 }
+.switch { display: flex; gap: 8px; align-items: center; min-height: 40px; }
+.prices .switch input { width: 18px; height: 18px; }
+.texts { display: grid; gap: 8px; margin-bottom: 16px; }

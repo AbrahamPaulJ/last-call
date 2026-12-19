@@ -90,6 +90,7 @@ ClassMethod SaveChannels() As %Status
             set c = ##class(SC.Data.DisposalChannel).uidIndexOpen(new.uid, 4)
             if '$isobject(c) throw ##class(%Exception.General).%New("LastCall", 400, , "Unknown channel: "_new.uid)
             set c.payPercent = new.payPercent, c.costEach = new.costEach, c.minDaysLeft = new.minDaysLeft, c.weeklyLimit = new.weeklyLimit
+            for name = "active", "bookDays", "minUnits" { if new.%IsDefined(name) set $property(c, name) = new.%Get(name) }
             if $$$ISERR(c.%ValidateObject()) throw ##class(%Exception.General).%New("LastCall", 400, , c.name_": use numbers that are not negative, and at most 20 days.")
             $$$ThrowOnError(c.%Save())
         }

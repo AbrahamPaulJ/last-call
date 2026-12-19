@@ -20,14 +20,16 @@ def lots():
 
 
 def channels():
-    fields = "uid name payPercent costEach minDaysLeft weeklyLimit note".split()
+    fields = "uid name payPercent costEach minDaysLeft weeklyLimit note active bookDays minUnits".split()
     out = []
-    for r in rows("""SELECT uid, name, payPercent, costEach, minDaysLeft, weeklyLimit, note FROM SC_Data.DisposalChannel
+    for r in rows("""SELECT uid, name, payPercent, costEach, minDaysLeft, weeklyLimit, note, active, bookDays, minUnits
+                     FROM SC_Data.DisposalChannel
                      ORDER BY sortOrder"""):
         c = dict(zip(fields, r))
         c["payPercent"], c["costEach"] = float(c["payPercent"] or 0), float(c["costEach"] or 0)
         for k in ("minDaysLeft", "weeklyLimit"):
             c[k] = None if c[k] is None else int(c[k])
+        c["active"], c["bookDays"], c["minUnits"] = bool(int(c["active"] or 0)), int(c["bookDays"] or 0), int(c["minUnits"] or 0)
         out.append(c)
     return out
 
@@ -80,6 +82,22 @@ def in_transit():
     return {item: int(float(n)) for item, n in rows(
         """SELECT l.productId, SUM(l.quantityShipped) FROM SC_Data.SupplyShipmentLine l
            JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId WHERE s.actualTimeOfArrival IS NULL GROUP BY l.productId""")}
+
+
+def trucks():
+    """What is on the road, per item and shipment, in order of the day the supplier promised."""
+    fields = "item supplier units promised shipment".split()
+    return [dict(zip(fields, r), units=int(float(r[2])), promised=r[3][:10]) for r in rows(
+        """SELECT %EXACT(l.productId), %EXACT(p.name), SUM(l.quantityShipped), s.committedTimeOfArrival, %EXACT(s.uid)
+           FROM SC_Data.SupplyShipmentLine l JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId
+           JOIN SC_Data.Supplier p ON p.uid = s.supplierId WHERE s.actualTimeOfArrival IS NULL
+           GROUP BY s.uid, l.productId ORDER BY s.committedTimeOfArrival, s.uid""")]
+
+
+def warehouse():
+    """Name and address, for the texts Sam sends."""
+    r = rows("SELECT TOP 1 name, street, city, stateProvince, postalCode FROM SC_Data.Location WHERE type = 'Warehouse'")[0]
+    return "%s, %s, %s, %s %s" % tuple(r)
 
 
 def on_order():

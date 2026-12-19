@@ -63,6 +63,21 @@ def daily_need(orders, forecast, bom, today, until):
     return need
 
 
+def _use(slots, need):
+    """Take each day's need from stock that can still ship that day, oldest first. slots [[last ship day, units, ...]] are changed.
+    Returns the units that stock could not cover."""
+    uncovered = 0.0
+    for when in sorted(need):
+        want = need[when]
+        for slot in slots:
+            if slot[0] >= when and slot[1] > 0 and want > 0:
+                take = min(want, slot[1])
+                slot[1] -= take
+                want -= take
+        uncovered += want
+    return uncovered
+
+
 def can_hold(lots, in_transit, on_order, need, today, store_days=21):
     """Units on purchase orders that have not shipped yet and are not needed, per item.
 
@@ -71,14 +86,22 @@ def can_hold(lots, in_transit, on_order, need, today, store_days=21):
     result = {}
     for item, ordered in on_order.items():
         slots = sorted([day(l["expires"]) - timedelta(days=store_days), l["units"]] for l in lots if l["item"] == item)
-        uncovered = 0.0
-        for when in sorted(need.get(item, {})):
-            want = need[item][when]
-            for slot in slots:
-                if slot[0] >= when and slot[1] > 0 and want > 0:
-                    take = min(want, slot[1])
-                    slot[1] -= take
-                    want -= take
-            uncovered += want
+        uncovered = _use(slots, need.get(item, {}))
         result[item] = int(max(0, ordered - max(0, uncovered - in_transit.get(item, 0))))
+    return result
+
+
+def sell_ahead(lots, need, today, until, store_days=21):
+    """{lot: units} that still ship to stores today, get too old for them by `until`, and that nothing uses before that.
+
+    Goods on the road are not counted, and the need is overstated, so the real surplus is larger.
+    """
+    result = {}
+    for item in {l["item"] for l in lots}:
+        slots = sorted([day(l["expires"]) - timedelta(days=store_days), l["units"], l["lot"]] for l in lots
+                       if l["item"] == item and l.get("category") != "Packaging" and (day(l["expires"]) - today).days >= store_days)
+        _use(slots, need.get(item, {}))
+        for last, units, lot in slots:
+            if last < until and int(units) > 0:
+                result[lot] = int(units)
     return result
