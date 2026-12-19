@@ -63,7 +63,7 @@ ClassMethod Decide() As %Status
 
 ClassMethod Undo() As %Status
 {
-    try { set sc = ..Answer(##class(LastCall.Decisions).Undo(..Body().decisions)) } catch ex { set sc = ..Problem(ex) }
+    try { set sc = ..Answer(##class(LastCall.Decisions).Undo(..List("decisions"))) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
@@ -83,9 +83,10 @@ ClassMethod InSco(lot As %String) As %Status
 ClassMethod SaveChannels() As %Status
 {
     try {
-        set it = ..Body().channels.%GetIterator()
+        set it = ..List("channels").%GetIterator()
         tstart
         while it.%GetNext(.i, .new) {
+            if '$isobject(new) throw ##class(%Exception.General).%New("LastCall", 400, , "Each channel must be an object with a uid and its numbers.")
             set c = ##class(SC.Data.DisposalChannel).uidIndexOpen(new.uid, 4)
             if '$isobject(c) throw ##class(%Exception.General).%New("LastCall", 400, , "Unknown channel: "_new.uid)
             set c.payPercent = new.payPercent, c.costEach = new.costEach, c.minDaysLeft = new.minDaysLeft, c.weeklyLimit = new.weeklyLimit
@@ -169,6 +170,17 @@ ClassMethod Body() As %DynamicObject [ Private ]
     if '$isobject(%request.Content) quit {}
     try { set body = {}.%FromJSON(%request.Content) } catch { throw ##class(%Exception.General).%New("LastCall", 400, , "The request is not valid JSON.") }
     quit body
+}
+
+/// A list from the request body, or a clear 400 when it is missing.
+ClassMethod List(name As %String) As %DynamicArray [ Private ]
+{
+    set body = ..Body()
+    if body.%IsA("%Library.DynamicObject") set list = body.%Get(name)
+    set isList = 0
+    if $isobject($get(list)) set isList = list.%IsA("%Library.DynamicArray")
+    if 'isList throw ##class(%Exception.General).%New("LastCall", 400, , "The request needs a list called "_name_".")
+    quit list
 }
 
 ClassMethod Answer(result As %DynamicAbstractObject) As %Status [ Private ]

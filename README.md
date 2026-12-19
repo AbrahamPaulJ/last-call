@@ -112,6 +112,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
+- [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases.
 
 ## Limits
