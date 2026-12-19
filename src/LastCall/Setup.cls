@@ -234,20 +234,34 @@ ClassMethod StartOver() As %Status
     quit ..DayChanged()
 }
 
-/// Put the weather integration and the issue analysis on SCO's own production.
+/// Put the weather integration and the issue analysis on SCO's own production. A busy SCO job can need longer than the ten
+/// seconds an update of a running production allows, so the production is stopped first and started again afterwards.
 ClassMethod AddToProduction() As %Status
 {
-    set util = "SC.Core.Util.SCDefaultProductionUtil"
-    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "Last Call Weather", "LastCall.Weather.Service", "Last Call", 1, 1, 1, "Hourly humidity for the warehouse", 60)
-    if $$$ISERR(sc) quit sc
-    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "Last Call Weather Process", "LastCall.Weather.Process", "Last Call", 1, 1, 1, "Readings, damp spells, issue")
-    if $$$ISERR(sc) quit sc
-    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "LastCall.BP.LotOptions", "LastCall.BP.LotOptions", "Last Call", 1, 1, 1, "Options for each lot, as SCO action scenarios")
-    if $$$ISERR(sc) quit sc
-    quit ..AnalyzeFaster()
+    set running = ##class(Ens.Director).IsProductionRunning()
+    if running {
+        set sc = ##class(Ens.Director).StopProduction(60, 1)
+        if $$$ISERR(sc) quit sc
+    }
+    set sc = ..AddItem("Last Call Weather", "LastCall.Weather.Service", "Hourly humidity for the warehouse", 60)
+    if $$$ISOK(sc) set sc = ..AddItem("Last Call Weather Process", "LastCall.Weather.Process", "Readings, damp spells, issue")
+    if $$$ISOK(sc) set sc = ..AddItem("LastCall.BP.LotOptions", "LastCall.BP.LotOptions", "Options for each lot, as SCO action scenarios")
+    if $$$ISOK(sc) set sc = ..AnalyzeFaster()
+    if running {
+        set started = ##class(Ens.Director).StartProduction(..#PRODUCTION)
+        if $$$ISOK(sc) set sc = started
+    }
+    quit sc
 }
 
 /// SCO hands out one issue analysis every 30 seconds, which is half an hour for 59 lots. Once a second is enough for us.
+/// Installing twice must not add an item twice.
+ClassMethod AddItem(name As %String, class As %String, comment As %String, interval As %String = "") As %Status [ Private ]
+{
+    if $isobject(##class(Ens.Config.Production).OpenItemByConfigName(..#PRODUCTION_"||"_name)) quit $$$OK
+    quit ##class(SC.Core.Util.SCDefaultProductionUtil).AddBusinessItem(..#PRODUCTION, name, class, "Last Call", 1, 1, 1, comment, interval)
+}
+
 ClassMethod AnalyzeFaster() As %Status
 {
     set item = ##class(Ens.Config.Production).OpenItemByConfigName(..#PRODUCTION_"||Queue Issue Analysis", .sc)
