@@ -181,9 +181,25 @@ ClassMethod RestOfDayChange()
     try {
         do ..BuildCubes("LastCallOrders,LastCallSuppliers")
         do ..FetchWeather()
+        do ..Reanalyse()
     } catch ex { do ex.Log() }
     do ..OneDone()
     lock -^LastCall("pending")
+}
+
+/// The day or the prices changed: ask SCO to analyse the open issues again, so the options stored with them stay true.
+/// Issues that were never analysed are left to SCO's own master task.
+ClassMethod Reanalyse()
+{
+    &sql(DECLARE again CURSOR FOR SELECT i.uid INTO :uid FROM SC_Data.Issue i WHERE i.status = 'open' AND i.triggerObjectId = 'LastCallLotsToDecide'
+         AND EXISTS (SELECT a.ID FROM SC_Core_Data_Internal.IssueAnalysis a WHERE a.issueId = i.ID AND a.status = 'completed'))
+    &sql(OPEN again)
+    for {
+        &sql(FETCH again)
+        quit:SQLCODE
+        do ##class(SC.Core.Util.IssueUtil).runIssueAnalysis(uid)
+    }
+    &sql(CLOSE again)
 }
 
 ClassMethod OneDone() [ Private ]

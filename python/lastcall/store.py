@@ -48,6 +48,18 @@ def bom():
     return out
 
 
+def recipes():
+    """Baskets for a short-life sale: list price from the store orders, parts from the bill of materials. New wrap is used, so
+    packaging is not a part here; its cost belongs to the packing cost of the channel."""
+    price = {p: float(v) for p, v in rows("SELECT productId, SUM(value) / SUM(quantity) FROM SC_Data.SalesOrderLine GROUP BY productId")}
+    out = {}
+    for product, item, n in rows("""SELECT b.productId, b.itemId, b.quantity FROM SC_Data.BOM b JOIN SC_Data.Product p ON p.uid = b.itemId
+                                    WHERE p.productCategory <> 'Packaging'"""):
+        if product in price:
+            out.setdefault(product, {"price": price[product], "parts": {}})["parts"][item] = int(float(n))
+    return out
+
+
 def open_order_lines():
     """Baskets still owed to stores."""
     fields = "order store shipBy product baskets".split()

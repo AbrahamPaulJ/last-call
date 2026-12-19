@@ -48,10 +48,22 @@ class Numbers(unittest.TestCase):
 
     def test_money_adds_up(self):
         pay = {"outlet": 0.3, "staff": 0.5, "foodbank": 0, "recheck": 0}
+        baskets = {}
         for lot in self.plan["lots"]:
             for line in lot["lines"]:
+                if line["channel"] == "basket":
+                    entry = baskets.setdefault((line["product"], line["week"]), [line["baskets"], 0, {}])
+                    entry[1] += line["cash"]
+                    entry[2][lot["item"]] = entry[2].get(lot["item"], 0) + line["units"]
+                    continue
                 each = -0.1 if line["channel"] == "bin" else pay[line["channel"]] * self.cost[lot["item"]]
                 self.assertAlmostEqual(line["cash"], line["units"] * each, 1)
+        self.assertTrue(baskets)
+        price = {r["ProductId"]: float(r["Value"]) / float(r["Quantity"]) for r in rows("salesOrderLines")}
+        for (product, _), (count, money, parts) in baskets.items():
+            self.assertAlmostEqual(money, count * (price[product] / 2 - 4), 0)
+            recipe = {r["ItemId"]: int(r["Quantity"]) for r in rows("BOM") if r["ProductId"] == product and r["ItemId"] != "PART016"}
+            self.assertEqual(parts, {item: n * count for item, n in recipe.items()})
         self.assertAlmostEqual(self.plan["totals"]["waiting"]["cash"], sum(l["cash"] for l in self.plan["lots"]), 1)
 
     def test_stock_kpi(self):

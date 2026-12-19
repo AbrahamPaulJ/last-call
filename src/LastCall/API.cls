@@ -93,6 +93,7 @@ ClassMethod SaveChannels() As %Status
             $$$ThrowOnError(c.%Save())
         }
         tcommit
+        job ##class(LastCall.Setup).Reanalyse()::5
         set sc = ..Answer({"saved": true})
     } catch ex {
         while $tlevel { trollback }
@@ -104,6 +105,7 @@ ClassMethod SaveChannels() As %Status
 ClassMethod ResetChannels() As %Status
 {
     do ##class(SC.Data.DisposalChannel).Reset()
+    job ##class(LastCall.Setup).Reanalyse()::5
     quit ..Answer({"saved": true})
 }
 

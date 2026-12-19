@@ -91,6 +91,40 @@ class Rules(unittest.TestCase):
             self.assertAlmostEqual(planner.cash(planner.plan(lots, chans, FRIDAY)), best_possible(lots, chans, FRIDAY), 2, (case, lots, chans))
 
 
+class ShortLifeBaskets(unittest.TestCase):
+    recipe = {"NUTS": {"price": 50.0, "parts": {"A": 1, "B": 2}}}
+
+    def chans(self, limit=100):
+        return channels(outlet=(30, 7, 0), staff=(50, 1, 0)) + [dict(channel("basket", 50, 4, 7, limit))]
+
+    def units(self, result, uid):
+        return sum(x["units"] for x in result[uid] if x["channel"] == "basket")
+
+    def test_only_whole_baskets_from_give_away_stock(self):
+        lots = [lot("a", 30, 10, cost=6), lot("b", 41, 9, cost=3, item="B"), lot("late", 500, 5, cost=3, item="B")]
+        result = planner.plan(lots, self.chans(), FRIDAY, recipes=self.recipe)
+        self.assertEqual((self.units(result, "a"), self.units(result, "b"), self.units(result, "late")), (20, 40, 0))
+        self.assertAlmostEqual(planner.cash(result), 20 * (25 - 4), 1)
+        line = next(x for x in result["a"] if x["channel"] == "basket")
+        self.assertEqual((line["by"], line["baskets"]), ("2026-12-13", 20))  # 9 days left, 7 needed
+
+    def test_paying_channels_come_first(self):
+        lots = [lot("a", 30, 10), lot("b", 60, 10, item="B")]
+        rich = channels(outlet=(30, 7, 1000), staff=(50, 1, 0)) + [channel("basket", 50, 4, 7, 100)]
+        self.assertEqual(self.units(planner.plan(lots, rich, FRIDAY, recipes=self.recipe), "a"), 0)
+
+    def test_deciding_lot_by_lot_gives_the_same_baskets(self):
+        lots = [lot("a", 30, 10, cost=6), lot("b1", 25, 9, cost=3, item="B"), lot("b2", 80, 12, cost=3, item="B")]
+        chans, taken, total = self.chans(limit=18), [], 0
+        whole = planner.plan(lots, chans, FRIDAY, recipes=self.recipe)
+        for l in list(lots):
+            lines = planner.plan([x for x in lots if x["lot"] not in {t["lot"] for t in taken}], chans, FRIDAY, taken, self.recipe)[l["lot"]]
+            self.assertEqual(lines, whole[l["lot"]])
+            total += sum(x["cash"] for x in lines)
+            taken += [dict(x, lot=l["lot"], item=l["item"], unitCost=l["unitCost"]) for x in lines]
+        self.assertAlmostEqual(total, planner.cash(whole), 1)
+
+
 class NextInLine(unittest.TestCase):
     def test_oldest_lot_first_and_whole_orders_only(self):
         lots = [{"lot": "new", "item": "A", "units": 10, "expires": "2027-02-01"}, {"lot": "old", "item": "A", "units": 3, "expires": "2027-01-01"},

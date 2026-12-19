@@ -3,6 +3,8 @@ const $ = (s, root = document) => root.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Math.round(v).toLocaleString('en-US');
 const usd = (v, cents) => (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+const back = v => (v < 0 ? `costs ${usd(-v)}` : `${usd(v)} back`);
+const SNAPSHOT = '2026-12-11';
 const asDate = iso => new Date(iso.slice(0, 10) + 'T12:00:00Z');
 const nice = iso => asDate(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '');
 const plus = (iso, days) => { const d = asDate(iso); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
@@ -51,7 +53,7 @@ function lotRow(lot) {
   return `<article class="lot">
     <div class="who"><b>${esc(lot.name)}</b><span class="soft small">${s(lot.units, 'unit')}, lot ${no}<br>${expiry(lot)}</span></div>
     <div class="plan">${loads(lot.lines)}<p class="why">${esc(lot.why)}</p></div>
-    <div class="back num"><b>${usd(lot.cash)}</b><br><span class="soft small">of ${usd(lot.cost)}</span></div>
+    <div class="back num">${lot.cash < 0 ? `<b>${usd(-lot.cash)}</b><br><span class="soft small">to clear</span>` : `<b>${usd(lot.cash)}</b><br><span class="soft small">back of ${usd(lot.cost)}</span>`}</div>
     <div class="do"><button type="button" class="main" data-act="approve" data-lot="${id}" aria-label="Approve lot ${no}">Approve</button>
       <button type="button" data-act="edit" data-lot="${id}" aria-expanded="${open}" aria-label="Change lot ${no}">Change</button></div>
     ${open ? editor(lot) : ''}
@@ -64,9 +66,9 @@ function editor(lot) {
     if (!o.open) return `<div class="way shut"><b>${name}</b><span class="small soft">${lot.daysLeft < 0 ? 'Closed: the lot has expired' : `Closed since ${nice(plus(o.lastDay, 1))}`}</span></div>`;
     const each = o.each > 0 ? `${usd(o.each, true)} back per unit` : o.each < 0 ? `costs ${usd(-o.each, true)} per unit` : 'no money, no cost';
     return `<div class="way" style="--c:${colour(o.channel)}"><label for="${id}"><i class="dot"></i>${name}</label>
-      <div class="put"><input id="${id}" type="number" inputmode="numeric" min="0" max="${lot.units}" step="1" placeholder="units" value="${state.split[o.channel] || 0}" data-put="${esc(o.channel)}">
-      <button type="button" data-act="allhere" data-channel="${esc(o.channel)}" aria-label="All units to ${name}">All</button></div>
-      <span class="small soft">${each}${o.lastDay ? `, until ${nice(o.lastDay)}` : ''}</span></div>`;
+      <div class="put"><input id="${id}" type="number" inputmode="numeric" min="0" max="${o.most || lot.units}" step="1" placeholder="units" value="${state.split[o.channel] || 0}" data-put="${esc(o.channel)}">
+      ${o.most ? '' : `<button type="button" data-act="allhere" data-channel="${esc(o.channel)}" aria-label="All units to ${name}">All</button>`}</div>
+      <span class="small soft">${each}${o.lastDay ? `, until ${nice(o.lastDay)}` : ''}${o.most ? `. At most ${n(o.most)}, for the ${esc(o.product)}` : ''}</span></div>`;
   };
   return `<div class="edit"><p>Where should the ${n(lot.units)} units go? You may go over a weekly limit if the buyer has agreed to it.</p>
     <div class="ways">${lot.options.map(way).join('')}</div>
@@ -83,7 +85,7 @@ function tally() {
     money += units * o.each;
   }
   const rest = lot.units - placed;
-  out.innerHTML = rest === 0 ? `All ${n(lot.units)} units placed. <b>${usd(money)}</b> back.`
+  out.innerHTML = rest === 0 ? `All ${n(lot.units)} units placed: ${back(money)}.`
     : `<span class="over">${rest > 0 ? `${s(rest, 'unit')} still without a place.` : `${s(-rest, 'unit')} too many.`}</span>`;
   $('[data-act=savesplit]').disabled = rest !== 0;
 }
@@ -100,7 +102,7 @@ function groupsOf(plan) {
 
 function groupCard([key, lots]) {
   const today = state.plan.today, cash = sum(lots, 'cash'), size = `${s(lots.length, 'lot')}, ${s(sum(lots, 'units'), 'unit')}`;
-  let title = `Act by ${nice(key)}`, text = `${size}, ${usd(cash)} back`;
+  let title = `Act by ${nice(key)}`, text = `${size}, ${back(cash)}`;
   if (key === today) title = `Act today, ${nice(key)}`;
   if (key === 'y-expired') { title = 'Already expired: out of the racks'; text = `${size}, ${usd(-cash)} to throw away`; }
   if (key === 'z-wrap') { title = 'Boxes and wrap: check the printed date'; text = `${size}, ${usd(sum(lots, 'cost'))} at cost. Not counted as money back.`; }
@@ -119,19 +121,20 @@ function pullSheet(plan) {
     <div><b class="what">${esc(d.name)}</b> <span class="soft small">lot ${esc(d.lotNumber)}</span><br><span class="small">${esc(d.summary)}</span>
       ${d.late ? '<br><span class="late small">Should have left already. Is it gone?</span>' : ''}
       <div class="acts"><button type="button" class="link" data-act="undo" data-ids="${esc(d.id)}">Undo</button><button type="button" class="link" data-act="sco" data-lot="${esc(d.lot)}">See it in SCO</button></div></div>
-    <b class="num">${usd(Number(d.cash))}</b></li>`;
+    <span class="num">${back(Number(d.cash))}</span></li>`;
   const open = plan.decided.filter(d => d.status === 'approved').sort((a, b) => (a.actBy < b.actBy ? -1 : 1)), gone = plan.decided.filter(d => d.status === 'gone');
-  return `<section class="card"><header><div><h2>Pull sheet</h2><p>${s(open.length, 'lot')} to move${gone.length ? `, ${gone.length} gone` : ''}, ${usd(plan.totals.decidedCash)} back</p></div>
+  return `<section class="card"><header><div><h2>Pull sheet</h2><p>${s(open.length, 'lot')} to move${gone.length ? `, ${gone.length} gone` : ''}, ${back(plan.totals.decidedCash)}</p></div>
     <button type="button" data-act="print">Print</button></header><div class="body sheet"><ul>${[...open, ...gone].map(item).join('')}</ul></div></section>`;
 }
 
 function prices(plan) {
   const by = uid => plan.channels.find(c => c.uid === uid);
   const field = (c, key, label, step, max) => `<label>${label}<input type="number" min="0" step="${step}" ${max ? `max="${max}"` : ''} value="${c[key] ?? ''}" placeholder="${key === 'weeklyLimit' ? 'no limit' : '0'}" data-price="${esc(c.uid)}.${key}"></label>`;
-  const set = (uid, fields) => `<fieldset><legend style="--c:${colour(uid)}"><i class="dot"></i>${esc(by(uid).name)}</legend>${fields.map(f => field(by(uid), ...f)).join('')}</fieldset>`;
+  const set = (uid, fields) => `<fieldset${fields.length > 3 ? ' class="four"' : ''}><legend style="--c:${colour(uid)}"><i class="dot"></i>${esc(by(uid).name)}</legend>${fields.map(f => field(by(uid), ...f)).join('')}</fieldset>`;
   const buyer = [['payPercent', 'Pays, % of cost', 1, 200], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Units of an item a week', 1]];
   return `<section class="card"><header><div><h2>Your prices</h2><p>Assumptions, not CrunchCo data: the files have no outlet, staff shop or food bank. Put in what your buyers really offer.</p></div></header>
     <form class="body prices" data-form="prices">${set('outlet', buyer)}${set('staff', buyer)}
+      ${set('basket', [['payPercent', 'Sells at, % of list price', 1, 200], ['costEach', 'Wrap and packing, $', 0.01], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Of one kind a week', 1]])}
       ${set('foodbank', [['minDaysLeft', 'Needs days left', 1, 20], ['costEach', 'Costs us, $ a unit', 0.01]])}
       ${set('bin', [['costEach', 'Costs us, $ a unit', 0.01]])}
       <div class="end"><button class="main">Plan again</button><button type="button" class="link" data-act="resetprices">Start values</button></div>
@@ -141,16 +144,30 @@ function prices(plan) {
 function renderLastCall() {
   const p = state.plan, t = p.totals, good = t.goodButTooOld, all = p.lots.length + p.decided.length, wait = t.wait;
   const worse = wait.cash > 0 || wait.units > 0;
+  const friday = p.today === SNAPSHOT;
   $('#main').innerHTML = `
     <section class="hero"><div><h1>${s(good.units, 'unit')} are still good, but too old for stores.</h1>
-      <p>They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships. Exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units have already expired.</p></div>
+      <p>They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships. Exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units have already expired.</p>
+      <p>${friday ? 'The app opens on Friday, the day CrunchCo counted its stock.' : 'Stock as counted on Fri Dec 11. Sales since then are not in it.'} <button type="button" class="link inline" data-act="goto" data-day="${friday ? plus(SNAPSHOT, 3) : SNAPSHOT}">${friday ? 'See Monday morning' : 'Back to Friday'}</button></p></div>
       <div class="facts"><div class="fact"><b class="num">${usd(t.waiting.cash + t.decidedCash)}</b><span>comes back with this plan. Binning all of it would cost ${usd(-t.doNothing)}.</span></div>
         ${p.lots.length ? `<div class="fact${worse ? ' hot' : ''}"><b class="num">${usd(Math.max(0, wait.cash))}</b><span>lost by waiting until ${nice(wait.until)}${wait.units > 0 ? `, with ${n(wait.units)} more units in the bin` : ''}.</span></div>` : ''}
         <div class="fact"><b class="num">${p.decided.length} of ${all}</b><span>lots decided. ${p.lots.length ? `${s(p.lots.length, 'SCO issue')} still open.` : 'Nothing is waiting for you.'}</span></div></div></section>
+    <p class="note" id="held">Why does this keep happening? <a href="#next">See what is still on order</a>.</p>
     <div class="cols"><div class="stack">${p.lots.length ? groupsOf(p).map(groupCard).join('')
       : '<section class="card"><div class="body"><h2>All done for today.</h2><p class="soft">Every lot has a place to go. <a href="#next">Next in line</a> shows the lots that get too old next.</p></div></section>'}</div>
       <aside class="stack">${pullSheet(p)}${prices(p)}</aside></div>`;
   tally();
+  heldBack();
+}
+
+/* The reason behind the list, from the second page. It loads after the list, so the list never waits for it. */
+async function heldBack() {
+  const day = state.plan.today;
+  try {
+    if (state.held?.day !== day) state.held = { day, cost: sum((await api('GET', 'next-in-line')).buying, 'holdCost') };
+    const line = $('#held');
+    if (line) line.innerHTML = `<b>Why this keeps happening:</b> ${usd(state.held.cost)} of goods is on order, across all items, that no supplier has shipped yet and nothing needs before Feb 1. <a href="#next">See which orders to hold back</a>`;
+  } catch { /* the plain link stays */ }
 }
 
 function printSheet() {
@@ -186,7 +203,7 @@ async function renderNext() {
   $('#main').innerHTML = `
     <section class="hero"><div><h1>${s(sum(d.lots, 'units'), 'more unit')} get too old for stores in the next 7 days.</h1>
       <p>Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now. The rest joins the Last Call list, because we hold far more than stores have ordered.</p></div>
-      <div class="facts"><div class="fact hot"><b class="num">${usd(hold)}</b><span>of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(d.until)}. Holding those back is the cheapest fix on this page.</span></div></div></section>
+      <div class="facts"><div class="fact hot"><b class="num">${usd(hold)}</b><span>of goods are on purchase orders that no supplier has shipped yet and that nothing needs before Feb 1. Holding those back is the cheapest fix on this page.</span></div></div></section>
     <section class="card"><header><div><h2>Which lots, and who could still take them</h2><p>Store orders packed in order of ship day, oldest stock first.</p></div></header>
       <div class="scroll"><table><thead><tr><th>Item</th><th>Last day to ship</th><th class="r">Units</th><th class="r">Orders can take</th><th class="r">Left over</th><th>Orders to pack now</th></tr></thead><tbody>
       ${d.lots.map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="soft small">lot ${esc(l.lotNumber)}, expires ${nice(l.expires)}</span></td><td>${l.lastShipDay === d.today ? '<span class="late">Today</span>' : nice(l.lastShipDay)}</td><td class="r">${n(l.units)}</td><td class="r"><b>${n(l.taken)}</b></td><td class="r">${n(l.leftOver)}</td><td>${orders(l)}</td></tr>`).join('') || '<tr><td colspan="6" class="soft">No lot crosses the line this week.</td></tr>'}</tbody></table></div></section>
@@ -316,7 +333,7 @@ function edit(uid) {
 const acts = {
   approve: b => run(() => approve({ lots: [b.dataset.lot] }, d => `Approved. ${d[0].summary}.${d[0].issue ? ' SCO issue closed.' : ''}`)),
   approveall: b => run(() => approve({ lots: groupsOf(state.plan).find(g => g[0] === b.dataset.group)[1].map(l => l.lot) },
-    d => `${s(d.length, 'lot')} approved, ${usd(sum(d, 'cash'))} back. ${s(d.filter(x => x.issue).length, 'SCO issue')} closed.`)),
+    d => `${s(d.length, 'lot')} approved, ${back(sum(d, 'cash'))}. ${s(d.filter(x => x.issue).length, 'SCO issue')} closed.`)),
   undo: b => run(async () => {
     const ids = b.dataset.ids.split(',');
     await api('POST', 'decisions/undo', { decisions: ids });
@@ -338,6 +355,7 @@ const acts = {
   print: () => printSheet(),
   resetprices: () => run(async () => { await api('POST', 'channels/reset', {}); await load(); toast('The start values are back.'); }),
   startover: () => run(async () => { await api('POST', 'reset', {}); state.editing = null; await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
+  goto: b => run(async () => { await api('PUT', 'today', { today: b.dataset.day }); state.editing = null; await load(); scrollTo(0, 0); }),
   day: b => run(async () => { await api('PUT', 'today', { today: plus(state.plan.today, Number(b.dataset.step)) }); state.editing = null; await load(); })
 };
 
