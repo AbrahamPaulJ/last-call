@@ -45,6 +45,9 @@ class Decisions(unittest.TestCase):
         self.assertEqual((status, len(done)), (200, len(self.plan["lots"])))
         now = get("/plan")
         self.assertEqual(now["lots"], [])
+        planned = {l["lot"]: l for l in self.plan["lots"]}
+        for d in now["decided"]:
+            self.assertEqual((d["actBy"], d["split"], d["decidedOn"], d["late"]), (planned[d["lot"]]["actBy"], planned[d["lot"]]["lines"], "2026-12-11", False))
         self.assertAlmostEqual(now["totals"]["decidedCash"], self.plan["totals"]["waiting"]["cash"], 1)
         self.assertEqual(self.to_decide(), 0)
 

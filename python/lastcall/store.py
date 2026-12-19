@@ -39,7 +39,7 @@ def decisions():
     fields = "id lot item issue status split summary units cash asRecommended actBy decidedOn decidedBy".split()
     return [dict(zip(fields, r)) for r in rows(
         """SELECT uid, lotId, productId, issueId, status, split, summary, quantity, expectedCash, asRecommended,
-                  %EXTERNAL(actBy), %EXTERNAL(decidedOn), decidedBy
+                  TO_CHAR(actBy, 'YYYY-MM-DD'), TO_CHAR(decidedOn, 'YYYY-MM-DD'), decidedBy
            FROM SC_Data.LotDecision WHERE status IN ('approved', 'gone') ORDER BY ID DESC""")]
 
 

@@ -288,7 +288,7 @@ function prices(p) {
   state.pricesFor = sig;
   const by = uid => p.channels.find(c => c.uid === uid);
   const field = (c, key, label, step, max) => `<label>${label}<input type="number" min="0" step="${step}" ${max ? `max="${max}"` : ''} value="${c[key] ?? ''}" placeholder="${key === 'weeklyLimit' ? 'no limit' : '0'}" data-price="${esc(c.uid)}.${key}"></label>`;
-  const set = (uid, fields, off) => `<fieldset><legend>${esc(by(uid).name)}</legend>${off ? `<label>Use it<input type="checkbox" data-switch="${uid}" ${by(uid).active ? 'checked' : ''}></label>` : ''}${fields.map(f => field(by(uid), ...f)).join('')}<p class="soft">${esc(by(uid).note)}</p></fieldset>`;
+  const set = (uid, fields, off) => `<fieldset><legend>${esc(by(uid).name)}</legend>${off ? `<label>Use it<input type="checkbox" data-switch="${uid}" ${by(uid).active ? 'checked' : ''}></label>` : ''}${off && !by(uid).active ? '' : fields.map(f => field(by(uid), ...f)).join('')}<p class="soft">${esc(by(uid).note)}</p></fieldset>`;
   const buyer = [['payPercent', 'Pays, % of our cost', 1, 200], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Units of an item a week', 1]];
   $('#prices').innerHTML = `<h2><span class="tag">Assumptions</span> Your prices</h2>
     <p class="soft">Not CrunchCo data: the files have no grocer, staff shop or food bank. Every dollar on this page comes from these numbers and from what each unit cost us on the purchase orders. Put in what your buyers really offer, and the days above move.</p>
