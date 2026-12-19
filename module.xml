@@ -19,9 +19,7 @@
       <Resource Name="LastCall.PKG"/>
       <FileCopy Name="python/" Target="${mgrdir}lastcall/python/"/>
       <FileCopy Name="web/" Target="${mgrdir}lastcall/web/"/>
-      <Invoke Class="LastCall.Setup" Method="InstallFromPackage" Phase="Activate" When="After">
-        <Arg>${mgrdir}lastcall</Arg>
-      </Invoke>
+      <Invoke Class="LastCall.Setup" Method="SayNextStep" Phase="Activate" When="After"/>
     </Module>
   </Document>
 </Export>

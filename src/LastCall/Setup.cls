@@ -28,45 +28,28 @@ ClassMethod WebPath() As %String
     quit ..Root()_"/web"
 }
 
-/// After an IPM install into a running SCO. IPM keeps a transaction open while it calls this, and SCO's production can not be
-/// stopped and started inside one, so the work is done in a process of its own.
-ClassMethod InstallFromPackage(root As %String) As %Status
+/// The last thing IPM does. It keeps a transaction open while it loads a package, with locks on our cubes, so the setup can
+/// not run in there. It says what to type next.
+ClassMethod SayNextStep() As %Status
 {
-    if $tlevel = 0 quit ..InstallHere(root)
-    kill ^LastCall("install")
-    write !, "Last Call: loading data, building cubes. This takes about a minute."
-    job ..InstallAlone(root)::10
-    if '$test quit $$$ERROR($$$GeneralError, "No free process for the Last Call setup")
-    set child = $zchild
-    for i = 1:1:600 {
-        quit:$data(^LastCall("install"))
-        quit:'$data(^$JOB(child))
-        hang 1
-    }
-    set answer = $get(^LastCall("install"), "The Last Call setup stopped without an answer. See the application error log.")
-    kill ^LastCall("install")
-    if answer '= "ok" quit $$$ERROR($$$GeneralError, answer)
-    write !, "Last Call is ready at /lastcall/", !
+    write !!, "Last Call is copied. Now run this, it takes about a minute:", !, "    do ##class(LastCall.Setup).InstallFromPackage()", !!
     quit $$$OK
 }
 
-ClassMethod InstallAlone(root As %String)
-{
-    try { set sc = ..InstallHere(root) } catch ex { set sc = ex.AsStatus() do ex.Log() }
-    set ^LastCall("install") = $select(sc: "ok", 1: $system.Status.GetErrorText(sc))
-}
-
-/// Data that is already there stays; only an empty SCO gets the CrunchCo snapshot.
-ClassMethod InstallHere(root As %String) As %Status
+/// The setup after an IPM install into a running SCO. Data that is already there stays; only an empty SCO gets the CrunchCo snapshot.
+ClassMethod InstallFromPackage(root As %String = {$system.Util.ManagerDirectory()_"lastcall"}) As %Status
 {
     set dataset = ""
     &sql(SELECT COUNT(*) INTO :lots FROM SC_Data.ProductInventory)
     if lots = 0 {
         set dataset = root_"/data"
         set sc = ..Download(dataset)
-        if $$$ISERR(sc) quit sc
+        if $$$ISERR(sc) do $system.Status.DisplayError(sc) quit sc
     }
-    quit ..Install(root, dataset)
+    set sc = ..Install(root, dataset)
+    write !, $select(sc: "LAST CALL INSTALLED. Open /lastcall/ on this server.", 1: "LAST CALL FAILED"), !
+    if 'sc do $system.Status.DisplayError(sc)
+    quit sc
 }
 
 /// Commit of isc-chlangle/sc-developer-contest-setup that holds the snapshot.
