@@ -28,8 +28,36 @@ ClassMethod WebPath() As %String
     quit ..Root()_"/web"
 }
 
-/// After an IPM install into a running SCO. Data that is already there stays; only an empty SCO gets the CrunchCo snapshot.
+/// After an IPM install into a running SCO. IPM keeps a transaction open while it calls this, and SCO's production can not be
+/// stopped and started inside one, so the work is done in a process of its own.
 ClassMethod InstallFromPackage(root As %String) As %Status
+{
+    if $tlevel = 0 quit ..InstallHere(root)
+    kill ^LastCall("install")
+    write !, "Last Call: loading data, building cubes. This takes about a minute."
+    job ..InstallAlone(root)::10
+    if '$test quit $$$ERROR($$$GeneralError, "No free process for the Last Call setup")
+    set child = $zchild
+    for i = 1:1:600 {
+        quit:$data(^LastCall("install"))
+        quit:'$data(^$JOB(child))
+        hang 1
+    }
+    set answer = $get(^LastCall("install"), "The Last Call setup stopped without an answer. See the application error log.")
+    kill ^LastCall("install")
+    if answer '= "ok" quit $$$ERROR($$$GeneralError, answer)
+    write !, "Last Call is ready at /lastcall/", !
+    quit $$$OK
+}
+
+ClassMethod InstallAlone(root As %String)
+{
+    try { set sc = ..InstallHere(root) } catch ex { set sc = ex.AsStatus() do ex.Log() }
+    set ^LastCall("install") = $select(sc: "ok", 1: $system.Status.GetErrorText(sc))
+}
+
+/// Data that is already there stays; only an empty SCO gets the CrunchCo snapshot.
+ClassMethod InstallHere(root As %String) As %Status
 {
     set dataset = ""
     &sql(SELECT COUNT(*) INTO :lots FROM SC_Data.ProductInventory)
