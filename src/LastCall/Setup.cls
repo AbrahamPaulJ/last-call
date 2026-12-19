@@ -1,0 +1,232 @@
+Include %occStatus
+
+/// Installs Last Call into an SCO namespace. Run by the Docker build, or by hand after an IPM install.
+Class LastCall.Setup
+{
+
+/// Cubes whose facts depend on what day it is.
+Parameter DAILYCUBES = "LastCallLots,LastCallOrders,LastCallSuppliers";
+
+/// Cubes that only change with the data.
+Parameter OTHERCUBES = "SalesOrderLineCube,LastCallHumidity,LastCallDamp";
+
+Parameter PRODUCTION = "SC.Core.BP.SCDefaultProduction";
+
+/// Where python/ and web/ are.
+ClassMethod Root() As %String
+{
+    quit $get(^LastCall("root"), "/opt/lastcall")
+}
+
+ClassMethod PythonPath() As %String
+{
+    quit ..Root()_"/python"
+}
+
+ClassMethod WebPath() As %String
+{
+    quit ..Root()_"/web"
+}
+
+/// Everything, in order. dataset is the folder with the 17 CrunchCo CSV files.
+ClassMethod Install(root As %String = "/opt/lastcall", dataset As %String = "/opt/lastcall/data") As %Status
+{
+    set ^LastCall("root") = root
+    set sc = $$$OK
+    for step = "LoadData", "StartingPoint", "DefineKpis", "AddToProduction", "PublishWeb", "BuildAll", "RaiseIssues" {
+        set t = $zhorolog
+        try {
+            set sc = $select(step = "LoadData": ..LoadData(dataset), 1: $classmethod("LastCall.Setup", step))
+        } catch ex { set sc = ex.AsStatus() }
+        write !, step, ": ", $select($$$ISOK(sc): "ok", 1: $system.Status.GetErrorText(sc)), " (", $fnumber($zhorolog - t, "", 1), " s)"
+        quit:$$$ISERR(sc)
+    }
+    write !
+    quit sc
+}
+
+ClassMethod LoadData(folder As %String) As %Status
+{
+    set sys = ##class(%SYS.Python).Import("sys")
+    do sys.path.append(..PythonPath())
+    set counts = ##class(%SYS.Python).Import("lastcall.load_data").run(folder)
+    write !, counts."__str__"()
+    quit $$$OK
+}
+
+ClassMethod StartingPoint() As %Status
+{
+    kill ^LastCall("today"), ^LastCall("weather")
+    &sql(UPDATE SC_Data.ProductInventory SET status = NULL WHERE status %STARTSWITH 'Last Call')
+    &sql(DELETE FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId IN (SELECT ID FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall'))
+    &sql(DELETE FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall')
+    &sql(DELETE FROM SC_Data.LotDecision)
+    quit ##class(SC.Data.DisposalChannel).Reset()
+}
+
+ClassMethod BuildAll() As %Status
+{
+    quit ..BuildCubes(..#DAILYCUBES_","_..#OTHERCUBES)
+}
+
+ClassMethod BuildCubes(list As %String) As %Status
+{
+    set sc = $$$OK
+    for i = 1:1:$length(list, ",") {
+        set one = ##class(%DeepSee.Utils).%BuildCube($piece(list, ",", i), 0, 0)
+        if $$$ISERR(one) set sc = $$$ADDSC(sc, one)
+    }
+    quit sc
+}
+
+/// SCO's own step from a Business KPI to issues: opens what is new, closes what no longer matches.
+ClassMethod KpiToIssues(name As %String) As %Status
+{
+    set kpi = ##class(SC.Core.API.KPI.KpiApiImpl).GetKpiDefinitionByName(name)
+    if '$isobject(kpi) quit $$$ERROR($$$GeneralError, "No Business KPI "_name)
+    quit ##class(SC.Core.Util.KpiIssueUtil).updateIssuesForKpi(kpi, .total, .new, .old, .closed)
+}
+
+ClassMethod RaiseIssues() As %Status
+{
+    quit ..KpiToIssues("LastCallLotsToDecide")
+}
+
+/// The day in the app moved: facts, issues and weather follow.
+ClassMethod DayChanged() As %Status
+{
+    set sc = ..BuildCubes("LastCallLots")
+    if $$$ISERR(sc) quit sc
+    set sc = ..RaiseIssues()
+    job ..RestOfDayChange()
+    quit sc
+}
+
+ClassMethod RestOfDayChange()
+{
+    do ..BuildCubes("LastCallOrders,LastCallSuppliers")
+    do ..FetchWeather()
+}
+
+ClassMethod FetchWeather() As %Status
+{
+    kill ^LastCall("weather")
+    set sc = ##class(Ens.Director).CreateBusinessService("Last Call Weather", .service)
+    if $$$ISERR(sc) quit sc
+    quit service.OnProcessInput("")
+}
+
+/// Back to the first morning: no decisions, starting assumptions, snapshot day, fresh issues.
+ClassMethod StartOver() As %Status
+{
+    set sc = ..StartingPoint()
+    if $$$ISERR(sc) quit sc
+    quit ..DayChanged()
+}
+
+/// Put the weather integration and the issue analysis on SCO's own production.
+ClassMethod AddToProduction() As %Status
+{
+    set util = "SC.Core.Util.SCDefaultProductionUtil"
+    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "Last Call Weather", "LastCall.Weather.Service", "Last Call", 1, 1, 1, "Hourly humidity for the warehouse", 60)
+    if $$$ISERR(sc) quit sc
+    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "Last Call Weather Process", "LastCall.Weather.Process", "Last Call", 1, 1, 1, "Readings, damp spells, issue")
+    if $$$ISERR(sc) quit sc
+    quit $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "LastCall.BP.LotOptions", "LastCall.BP.LotOptions", "Last Call", 1, 1, 1, "Options for each lot, as SCO action scenarios")
+}
+
+/// The /lastcall web application. It opens without a login, with a role that can do only what the page needs.
+/// Set LASTCALL_LOGIN=1 to ask for an IRIS user and password instead.
+ClassMethod PublishWeb() As %Status
+{
+    new $namespace
+    set $namespace = "%SYS"
+    if '##class(Security.SSLConfigs).Exists("LastCall") {
+        set ssl("ClientOrServer") = 0
+        set sc = ##class(Security.SSLConfigs).Create("LastCall", .ssl)
+        if $$$ISERR(sc) quit sc
+    }
+    set app("NameSpace") = "SC", app("DispatchClass") = "LastCall.API", app("IsNameSpaceDefault") = 0
+    set app("AutheEnabled") = $select($system.Util.GetEnviron("LASTCALL_LOGIN") = 1: 32, 1: 64)
+    set app("MatchRoles") = ":%All", app("Description") = "Last Call"
+    if ##class(Security.Applications).Exists("/lastcall") quit ##class(Security.Applications).Modify("/lastcall", .app)
+    quit ##class(Security.Applications).Create("/lastcall", .app)
+}
+
+/// Create or replace one of SCO's Business KPI definitions.
+ClassMethod DefineKpi(def As %DynamicObject) As %Status
+{
+    set old = ##class(SC.Core.Analytics.KPI.KpiDefinition).nameIDXOpen(def.name)
+    if $isobject(old) {
+        set spec = old.deepseeKpiSpec
+        if $isobject(spec) do ##class(SC.Core.Analytics.KPI.DeepseeKpiSpec).%DeleteId(spec.%Id())
+        do ##class(SC.Core.Analytics.KPI.KpiDefinition).%DeleteId(old.%Id())
+        kill old, spec
+    }
+    set kpi = ##class(SC.Core.Analytics.KPI.KpiDefinition).%New()
+    set sc = kpi.%JSONImport(def)
+    if $$$ISERR(sc) quit sc
+    quit kpi.%Save()
+}
+
+ClassMethod DefineKpis() As %Status
+{
+    set sc = $$$OK, list = ##class(%DynamicArray).%FromJSON(##class(%Dictionary.XDataDefinition).%OpenId("LastCall.Setup||Kpis").Data)
+    set it = list.%GetIterator()
+    while it.%GetNext(.i, .def) {
+        set one = ..DefineKpi(def)
+        if $$$ISERR(one) set sc = $$$ADDSC(sc, one)
+    }
+    quit sc
+}
+
+/// The Business KPIs, in the shape SCO's KPI API uses.
+XData Kpis [ MimeType = application/json ]
+{
+[
+  {"name": "LastCallLotsToDecide", "label": "Lots waiting for a decision", "type": "DeepSee", "status": "Active", "baseObject": "ProductInventory",
+   "description": "Lots that can no longer ship to stores and have no decision yet. SCO raises one issue per lot.",
+   "watchingThreshold": 1, "warningThreshold": 20, "issueKpi": true, "defaultIssueSeverity": 3, "analysisService": "LastCall.BP.LotOptions",
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallLots", "kpiMeasure": "%COUNT", "valueType": "raw",
+     "kpiConditions": ["[decision].[H1].[state].&[NeedsDecision]"],
+     "kpiDimensions": [{"name": "item", "label": "Item", "cubeDimension": "[item].[H1].[name]"}, {"name": "age", "label": "Age", "cubeDimension": "[age].[H1].[age]"}]}},
+  {"name": "LastCallStockTooOld", "label": "Stock that can no longer ship to stores (%)", "type": "DeepSee", "status": "Active", "baseObject": "ProductInventory",
+   "description": "Units expired or with fewer than 21 days left, as a share of all units in stock.",
+   "watchingThreshold": 10, "warningThreshold": 25, "issueKpi": false,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallLots", "kpiMeasure": "units", "valueType": "percentage",
+     "kpiConditions": ["[canShip].[H1].[answer].&[No]"], "baseConditions": [],
+     "kpiDimensions": [{"name": "item", "label": "Item", "cubeDimension": "[item].[H1].[name]"}]}},
+  {"name": "LastCallSupplierOnTime", "label": "Supplier deliveries on time (%)", "type": "DeepSee", "status": "Active", "baseObject": "SupplyShipment",
+   "description": "Delivered shipments that arrived on or before the day the supplier committed to.",
+   "issueKpi": false,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallSuppliers", "kpiMeasure": "%COUNT", "valueType": "percentage",
+     "kpiConditions": ["[promised].[H1].[result].&[OnTime]"], "baseConditions": ["[delivered].[H1].[answer].&[Yes]"],
+     "kpiDimensions": [{"name": "supplier", "label": "Supplier", "cubeDimension": "[supplier].[H1].[name]"}]}},
+  {"name": "LastCallSupplierAsRequested", "label": "Supplier deliveries by the date on our order (%)", "type": "DeepSee", "status": "Active", "baseObject": "SupplyShipment",
+   "description": "Delivered shipments that arrived on or before the delivery day on the purchase order.",
+   "issueKpi": false,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallSuppliers", "kpiMeasure": "%COUNT", "valueType": "percentage",
+     "kpiConditions": ["[requested].[H1].[result].&[OnTime]"], "baseConditions": ["[delivered].[H1].[answer].&[Yes]"],
+     "kpiDimensions": [{"name": "supplier", "label": "Supplier", "cubeDimension": "[supplier].[H1].[name]"}]}},
+  {"name": "LastCallLateOrders", "label": "Late store orders", "type": "DeepSee", "status": "Active", "baseObject": "SalesOrder",
+   "description": "Store orders not fully shipped although the ship day we committed to has passed.",
+   "watchingThreshold": 1, "warningThreshold": 50, "issueKpi": false,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallOrders", "kpiMeasure": "%COUNT", "valueType": "raw",
+     "kpiConditions": ["[state].[H1].[state].&[Late]"],
+     "kpiDimensions": [{"name": "store", "label": "Store", "cubeDimension": "[store].[H1].[name]"}]}},
+  {"name": "LastCallRevenue", "label": "Revenue by basket", "type": "DeepSee", "status": "Active", "baseObject": "SalesOrderLine",
+   "description": "Value of all store order lines, by basket.",
+   "issueKpi": false,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "SalesOrderLineCube", "kpiMeasure": "lineValue", "valueType": "raw",
+     "kpiConditions": ["[lineStatus].[H1].[lineStatus].&[Active]"],
+     "kpiDimensions": [{"name": "product", "label": "Basket", "cubeDimension": "[productCategory].[H1].[productName]"}]}},
+  {"name": "LastCallDampSpell", "label": "Damp spells ahead", "type": "DeepSee", "status": "Active", "baseObject": "DampSpell",
+   "description": "Damp air at the warehouse, now or ahead. One issue per spell.",
+   "watchingThreshold": 1, "warningThreshold": 1, "issueKpi": true, "defaultIssueSeverity": 4,
+   "deepseeKpiSpec": {"namespace": "SC", "cube": "LastCallDamp", "kpiMeasure": "%COUNT", "valueType": "raw",
+     "kpiConditions": ["[active].[H1].[answer].&[Yes]"],
+     "kpiDimensions": [{"name": "day", "label": "Start day", "cubeDimension": "[starts].[H1].[day]"}]}}
+]
+}
+
+}

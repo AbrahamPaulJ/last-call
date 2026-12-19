@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Last Call: stock that is too old for stores</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#lastcall"><img src="icon.svg" alt="" width="28" height="28"> Last Call</a>
+    <nav aria-label="Pages">
+      <a href="#lastcall">Last Call</a>
+      <a href="#next">Next in line</a>
+      <a href="#warehouse">Warehouse</a>
+    </nav>
+    <div class="day" role="group" aria-label="Day shown">
+      <button type="button" data-act="day" data-step="-1" aria-label="One day back">&#8249;</button>
+      <span id="day"></span>
+      <button type="button" data-act="day" data-step="1" aria-label="One day on">&#8250;</button>
+    </div>
+  </div>
+</header>
+<main class="wrap" id="main"><p class="loading">Reading the warehouse from SCO&hellip;</p></main>
+<footer class="wrap foot">
+  <p>CrunchCo snapshot of Fri Dec 11 2026. Stock, dates, orders and unit costs come from SCO. Prices for the outlet, the staff shop and the bin are assumptions you can change.</p>
+  <p><button type="button" class="link" data-act="startover">Start over</button> <a href="openapi.json">API</a></p>
+</footer>
+<div id="toast" role="status"></div>
+<dialog id="dialog" aria-label="What SCO holds"></dialog>
+<section id="print" aria-hidden="true"></section>
+<script src="app.js"></script>
+</body>
+</html>
