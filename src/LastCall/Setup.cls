@@ -298,7 +298,6 @@ ClassMethod AllowHttps() As %Status
 
 /// The /lastcall web application. It opens without a login, so it gets its own role and not %All: read and write the SC
 /// database, run the cubes and the production. It has no rights to manage the server, its users or its files.
-/// Set LASTCALL_LOGIN=1 to ask for an IRIS user and password instead.
 ClassMethod PublishWeb() As %Status
 {
     new $namespace
@@ -312,7 +311,7 @@ ClassMethod PublishWeb() As %Status
         if $$$ISERR(sc) quit sc
     }
     set app("NameSpace") = "SC", app("DispatchClass") = "LastCall.API", app("IsNameSpaceDefault") = 0
-    set app("AutheEnabled") = $select($system.Util.GetEnviron("LASTCALL_LOGIN") = 1: 32, 1: 64)
+    set app("AutheEnabled") = 64  // no login
     set app("MatchRoles") = ":LastCall", app("Description") = "Last Call"
     if ##class(Security.Applications).Exists("/lastcall") quit ##class(Security.Applications).Modify("/lastcall", .app)
     quit ##class(Security.Applications).Create("/lastcall", .app)

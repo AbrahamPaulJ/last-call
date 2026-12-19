@@ -6,9 +6,6 @@ FROM containers.intersystems.com/intersystems/supplychainorchestrator-community:
 ARG DATASET_COMMIT=90f15b90705043aab2cd79092db925acc3604a62
 ARG DATASET_SHA256=55fd1631981403ba3f5cf5e318941b07dc62c870e5a65c12d9b4fa8d649343ce
 
-# 1 = the page asks for an IRIS user and password
-ARG LASTCALL_LOGIN=0
-
 USER root
 RUN mkdir -p /opt/lastcall/data && chown -R ${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} /opt/lastcall
 USER ${ISC_PACKAGE_MGRUSER}
@@ -20,6 +17,7 @@ RUN bash docker/get-data.sh "$DATASET_COMMIT" "$DATASET_SHA256" data
 COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} python python
 COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} weather weather
 COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} tests tests
+COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} README.md README.md
 COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} web web
 COPY --chown=${ISC_PACKAGE_MGRUSER}:${ISC_PACKAGE_IRISGROUP} src src
 RUN bash docker/install.sh

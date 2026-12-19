@@ -23,7 +23,7 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 2. **Look at the right side.** Today's load, door by door. One block is 100 units.
 3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot. Then copy the offer for the grocer
    and the pickup request for the food bank. The app sends nothing itself.
-4. **Press "Undo"** at the bottom. The same SCO issues open again and the lots get their old status back.
+4. **Press "Undo"** at the bottom, or "Undo all 37" in the pull sheet further down. The same SCO issues open again and the lots get their old status back.
 5. **Press a lot's name** for the reason, the split and "See it in SCO": the inventory record, the issue, the decision and the options SCO stored.
    "Change the split" counts the money while you type.
 6. **Press "Go to Mon Dec 14"** and see what Friday cost.
@@ -76,7 +76,7 @@ Log in with `SuperUser` / `SYS`, the image's own demo login.
 
 - A lot ships to a store when it has **21 days or more** left. Exactly 21 still ships (the organisers said either is fine). Counting those
   3,380 units as too old would give 64,569 instead of 61,189.
-- "Today" is Friday Dec 11 2026, the day of the snapshot. The arrows at the top move it.
+- "Today" is Friday Dec 11 2026, the day of the snapshot. The button at the top goes on by one working day.
 - An order is late when it has not fully shipped and the ship day we committed to has passed: 93 orders.
 - Trucks to stores run every day: 1,091 of CrunchCo's 4,204 past store shipments left on a Saturday or Sunday. The grocer and the food bank
   are planned for working days only.
@@ -115,7 +115,8 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
 The build downloads the CrunchCo files from the contest repository at commit `90f15b9`, checks their checksum, loads them into SCO and builds the
 cubes. The weather container replays real Open-Meteo readings for Harrisburg, recorded on Dec 19, so the app needs no internet once it is built.
 
-The page opens without a login because it is a demo. `LASTCALL_LOGIN=1 docker compose up -d --build --wait` makes it ask for an IRIS user.
+The page opens without a login because it is a demo. It runs with its own IRIS role, which can use SCO's tables and nothing else on the server.
+Do not put it on an open network like this.
 
 ## Tests
 
@@ -123,17 +124,18 @@ The page opens without a login because it is a demo. `LASTCALL_LOGIN=1 docker co
 docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 ```
 
-50 tests, about 40 seconds. They start the app over, so your clicks are lost.
+53 tests, under a minute. They start the app over, so your clicks are lost.
 
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
+- [test_readme.py](tests/test_readme.py) reads every figure on this page back from the running app.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).
 
 ## Limits
 
 - One warehouse, one stock count. Nothing is known about sales after Dec 11, also when you look at Monday.
-- Approving does not lower the stock in SCO. A lot is marked and reserved for its way out; taking it off the books is left to the real stock count.
+- Approving does not lower the stock in SCO. A lot is marked with its way out, and the next-lot API no longer offers it. Taking it off the books is left to the real stock count.
 - The weekly limits are per item. Truck size and driver are not planned. On Friday the plan needs the grocer to take 11,480 units the same day.
 - "Approved" means Sam has decided. Nobody outside has said yes yet.
 

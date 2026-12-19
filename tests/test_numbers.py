@@ -171,8 +171,9 @@ class Numbers(unittest.TestCase):
             self.assertEqual((b["onOrder"], b["inTransit"]), (waiting[b["item"]], road[b["item"]]), b["name"])
             self.assertLessEqual(b["canHold"], b["onOrder"])
 
-    def test_sell_ahead(self):
-        """Another way than the app: one window at a time, from one lot's last day for stores to the next."""
+    def stock_against_need(self):
+        """Another way than the app: one window at a time, from one lot's last day for stores to the next.
+        Returns {item: (units that get too old unused by Jan 31, need that stock can not cover)}."""
         end, need, parts, shipped = date(2027, 1, 31), defaultdict(Counter), defaultdict(list), Counter()
         for r in rows("BOM"):
             parts[r["ProductId"]].append((r["ItemId"], float(r["Quantity"])))
@@ -191,21 +192,33 @@ class Numbers(unittest.TestCase):
                 if TODAY <= when <= end:
                     for item, n in parts[r["Product"]]:
                         need[item][when] += n * float(r["Quantity"]) / days
-        total = 0
-        for item in {r["ProductId"] for r in self.lots} - {"PART016"}:
+        result = {}
+        for item in {r["ProductId"] for r in self.lots}:
             stock = sorted([day(r["ExpirationDate"]).toordinal() - 21, float(r["Quantity"])] for r in self.lots if r["ProductId"] == item and left(r) >= 21)
-            start = TODAY.toordinal()
+            start, unused, uncovered = TODAY.toordinal(), 0, 0
             for k, (last, _) in enumerate(stock):
                 want = sum(v for d, v in need[item].items() if start <= d.toordinal() <= last)
                 for slot in stock[k:]:
                     take = min(want, slot[1])
                     slot[1] -= take
                     want -= take
-                start = last + 1
-                total += stock[k][1] if last < end.toordinal() else 0
+                start, uncovered = last + 1, uncovered + want
+                unused += stock[k][1] if last < end.toordinal() else 0
+            result[item] = unused, uncovered + sum(v for d, v in need[item].items() if d.toordinal() >= start)
+        return result
+
+    def test_sell_ahead(self):
+        total = sum(unused for item, (unused, _) in self.stock_against_need().items() if item != "PART016")
         ahead = get("/next-in-line")["sellAhead"]
         self.assertLess(abs(ahead["units"] - total), len(ahead["lots"]) + 1)  # the app drops parts of a unit
         self.assertAlmostEqual(ahead["cost"], sum(l["units"] * self.cost[l["item"]] for l in ahead["lots"]), 1)
+
+    def test_what_could_be_held_back(self):
+        need = self.stock_against_need()
+        for b in get("/next-in-line")["buying"]:
+            want = max(0, b["onOrder"] - max(0, need[b["item"]][1] - b["inTransit"]))  # both are checked against the files above
+            self.assertLessEqual(abs(b["canHold"] - want), 1, b["name"])
+            self.assertAlmostEqual(b["holdCost"], b["canHold"] * self.cost[b["item"]], 1)
 
     def test_store_trucks_run_every_day(self):
         """The page says a quarter of the shipments to stores left on a weekend."""
