@@ -111,6 +111,7 @@ ClassMethod Refresh(done As %DynamicArray) [ Private ]
 {
     set it = done.%GetIterator()
     while it.%GetNext(.i, .one) { do ##class(%DeepSee.Utils).%ProcessFact("LastCallLots", one.lotRow) }
+    do ##class(%DeepSee.Utils).%Reset("LastCallLots")  // forget cached answers, or a KPI read in the same second is stale
 }
 
 ClassMethod Who() As %String

@@ -1,15 +1,15 @@
 Include Ensemble
 
 /// Asks a weather source outside IRIS for the hourly humidity at the warehouse and hands the answer to the process.
-/// The URL has the shape of the free Open-Meteo API. Docker points it at a small container that replays recorded values,
-/// so it works without internet. Point URL at https://api.open-meteo.com/v1/forecast for live weather.
+/// The source is the free Open-Meteo API, no key needed. Docker Compose points WEATHER_URL at a small container that gives the
+/// same answer from recorded values, so the app works without internet.
 Class LastCall.Weather.Service Extends Ens.BusinessService
 {
 
 Parameter ADAPTER = "Ens.InboundAdapter";
 
 /// Address of the weather source. The environment variable WEATHER_URL wins over this setting.
-Property URL As %String(MAXLEN = 300) [ InitialExpression = "http://weather:8080/v1/forecast" ];
+Property URL As %String(MAXLEN = 300) [ InitialExpression = "https://api.open-meteo.com/v1/forecast" ];
 
 /// Business process that receives the forecast
 Property Target As Ens.DataType.ConfigName [ InitialExpression = "Last Call Weather Process" ];
@@ -29,6 +29,7 @@ Method OnProcessInput(pInput As %RegisteredObject, Output pOutput As %Registered
 {
     set sc = $$$OK
     try {
+        if $system.Util.GetEnviron("WEATHER_URL") = "off" quit
         // Once an hour is enough, and at once when "today" in the app has moved.
         set mark = ##class(LastCall.Util).Today()_" "_($piece($horolog, ",", 2) \ 3600)
         if '$isobject(pInput), $get(^LastCall("weather")) = mark quit

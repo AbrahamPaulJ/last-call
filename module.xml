@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="Cache" version="25">
+  <Document name="last-call.ZPM">
+    <Module>
+      <Name>last-call</Name>
+      <Version>1.0.0</Version>
+      <Description>Last Call for InterSystems Supply Chain Orchestrator: what to do with each lot that is too old for stores, by which day, and what that saves.</Description>
+      <Keywords>supply chain orchestrator, SCO, inventory, expiry, embedded python</Keywords>
+      <Author>
+        <Person>Abraham Paul Jaison</Person>
+        <License>MIT</License>
+      </Author>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="SC.Data.DampSpell.CLS"/>
+      <Resource Name="SC.Data.DisposalChannel.CLS"/>
+      <Resource Name="SC.Data.HumidityReading.CLS"/>
+      <Resource Name="SC.Data.LotDecision.CLS"/>
+      <Resource Name="LastCall.PKG"/>
+      <FileCopy Name="python/" Target="${mgrdir}lastcall/python/"/>
+      <FileCopy Name="web/" Target="${mgrdir}lastcall/web/"/>
+      <Invoke Class="LastCall.Setup" Method="InstallFromPackage" Phase="Activate" When="After">
+        <Arg>${mgrdir}lastcall</Arg>
+      </Invoke>
+    </Module>
+  </Document>
+</Export>

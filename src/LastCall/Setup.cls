@@ -28,12 +28,62 @@ ClassMethod WebPath() As %String
     quit ..Root()_"/web"
 }
 
-/// Everything, in order. dataset is the folder with the 17 CrunchCo CSV files.
+/// After an IPM install into a running SCO. Data that is already there stays; only an empty SCO gets the CrunchCo snapshot.
+ClassMethod InstallFromPackage(root As %String) As %Status
+{
+    set dataset = ""
+    &sql(SELECT COUNT(*) INTO :lots FROM SC_Data.ProductInventory)
+    if lots = 0 {
+        set dataset = root_"/data"
+        set sc = ..Download(dataset)
+        if $$$ISERR(sc) quit sc
+    }
+    quit ..Install(root, dataset)
+}
+
+/// Commit of isc-chlangle/sc-developer-contest-setup that holds the snapshot.
+Parameter DATASETCOMMIT = "90f15b90705043aab2cd79092db925acc3604a62";
+
+Parameter DATASETFILES = "BOM,carriers,customers,demandPlan,inventoryThresholds,locations,productInventory,products,purchaseOrderLines,purchaseOrders,salesOrderLines,salesOrders,salesShipmentLines,salesShipments,suppliers,supplyShipmentLines,supplyShipments";
+
+ClassMethod Download(folder As %String) As %Status
+{
+    do ##class(%File).CreateDirectoryChain(folder)
+    set sc = ..AllowHttps()
+    if $$$ISERR(sc) quit sc
+    for i = 1:1:$length(..#DATASETFILES, ",") {
+        set name = $piece(..#DATASETFILES, ",", i)_".csv"
+        set http = ##class(%Net.HttpRequest).%New()
+        set http.Server = "raw.githubusercontent.com", http.Https = 1, http.SSLConfiguration = "LastCall", http.Timeout = 60
+        set file = ##class(%Stream.FileBinary).%New()
+        set sc = file.LinkToFile(folder_"/"_name)
+        if $$$ISERR(sc) quit
+        set http.ResponseStream = file
+        set sc = http.Get("/isc-chlangle/sc-developer-contest-setup/"_..#DATASETCOMMIT_"/dataset/"_name)
+        if $$$ISOK(sc), http.HttpResponse.StatusCode '= 200 set sc = $$$ERROR($$$GeneralError, name_": GitHub answered "_http.HttpResponse.StatusCode)
+        if $$$ISOK(sc) set sc = file.%Save()
+        quit:$$$ISERR(sc)
+    }
+    quit sc
+}
+
+/// Fields the planner needs and the files do not have. Only empty fields are filled.
+ClassMethod FillGaps() As %Status
+{
+    &sql(UPDATE SC_Data.Product p SET standardCost = (SELECT SUM(l.value) / SUM(l.quantity) FROM SC_Data.PurchaseOrderLine l WHERE l.productId = p.uid AND l.quantity > 0)
+         WHERE standardCost IS NULL AND uid IN (SELECT productId FROM SC_Data.PurchaseOrderLine))
+    &sql(UPDATE SC_Data.ProductInventory SET lotNumber = UPPER(SUBSTRING(uid, 1, 8)) WHERE lotNumber IS NULL)
+    &sql(UPDATE SC_Data.ProductInventory i SET inventoryValue = quantity * (SELECT p.standardCost FROM SC_Data.Product p WHERE p.uid = i.productId) WHERE inventoryValue IS NULL)
+    quit $$$OK
+}
+
+/// Everything, in order. dataset is the folder with the 17 CrunchCo CSV files, or "" to use what is in SCO.
 ClassMethod Install(root As %String = "/opt/lastcall", dataset As %String = "/opt/lastcall/data") As %Status
 {
+    // an empty dataset means: use what is in SCO
     set ^LastCall("root") = root
     set sc = $$$OK
-    for step = "LoadData", "StartingPoint", "DefineKpis", "AddToProduction", "PublishWeb", "BuildAll", "RaiseIssues" {
+    for step = "LoadData", "FillGaps", "StartingPoint", "DefineKpis", "AllowHttps", "AddToProduction", "PublishWeb", "BuildAll", "RaiseIssues" {
         set t = $zhorolog
         try {
             set sc = $select(step = "LoadData": ..LoadData(dataset), 1: $classmethod("LastCall.Setup", step))
@@ -47,6 +97,7 @@ ClassMethod Install(root As %String = "/opt/lastcall", dataset As %String = "/op
 
 ClassMethod LoadData(folder As %String) As %Status
 {
+    if folder = "" quit $$$OK
     set sys = ##class(%SYS.Python).Import("sys")
     do sys.path.append(..PythonPath())
     set counts = ##class(%SYS.Python).Import("lastcall.load_data").run(folder)
@@ -109,20 +160,46 @@ ClassMethod RaiseIssues() As %Status
     quit ..KpiToIssues("LastCallLotsToDecide")
 }
 
-/// The day in the app moved: facts, issues and weather follow.
+/// The day in the app moved: facts, issues and weather follow. The page of the day needs only the lots, so the other cubes
+/// and the weather are done in the background.
 ClassMethod DayChanged() As %Status
 {
-    set sc = ..BuildCubes("LastCallLots")
-    if $$$ISERR(sc) quit sc
-    set sc = ..RaiseIssues()
-    job ..RestOfDayChange()
+    do $increment(^LastCall("pending"))
+    set ^LastCall("pendingSince") = $zhorolog
+    try {
+        set sc = ..BuildCubes("LastCallLots")
+        if $$$ISOK(sc) set sc = ..RaiseIssues()
+    } catch ex { set sc = ex.AsStatus() }
+    job ..RestOfDayChange()::5
+    if '$test do ..OneDone()
     quit sc
 }
 
 ClassMethod RestOfDayChange()
 {
-    do ..BuildCubes("LastCallOrders,LastCallSuppliers")
-    do ..FetchWeather()
+    lock +^LastCall("pending"):60  // two quick day changes: one after the other
+    try {
+        do ..BuildCubes("LastCallOrders,LastCallSuppliers")
+        do ..FetchWeather()
+    } catch ex { do ex.Log() }
+    do ..OneDone()
+    lock -^LastCall("pending")
+}
+
+ClassMethod OneDone() [ Private ]
+{
+    if $increment(^LastCall("pending"), -1) <= 0 kill ^LastCall("pending")
+}
+
+/// Wait until day changes are finished, so nobody reads a cube that is being rebuilt.
+ClassMethod WaitForCubes()
+{
+    for i = 1:1:300 {
+        quit:'$data(^LastCall("pending"))
+        set age = $zhorolog - $get(^LastCall("pendingSince"))
+        if (age > 60) || (age < 0) kill ^LastCall("pending") quit  // left over from a stopped container
+        hang 0.1
+    }
 }
 
 ClassMethod FetchWeather() As %Status
@@ -168,17 +245,22 @@ ClassMethod AnalyzeFaster() As %Status
     quit ##class(Ens.Director).UpdateProduction()
 }
 
+/// A client TLS configuration, for the live weather and the dataset.
+ClassMethod AllowHttps() As %Status
+{
+    new $namespace
+    set $namespace = "%SYS"
+    if ##class(Security.SSLConfigs).Exists("LastCall") quit $$$OK
+    set ssl("ClientOrServer") = 0, ssl("Type") = 0, ssl("VerifyPeer") = 1, ssl("CAFile") = "%OSCertificateStore"
+    quit ##class(Security.SSLConfigs).Create("LastCall", .ssl)
+}
+
 /// The /lastcall web application. It opens without a login, with a role that can do only what the page needs.
 /// Set LASTCALL_LOGIN=1 to ask for an IRIS user and password instead.
 ClassMethod PublishWeb() As %Status
 {
     new $namespace
     set $namespace = "%SYS"
-    if '##class(Security.SSLConfigs).Exists("LastCall") {
-        set ssl("ClientOrServer") = 0
-        set sc = ##class(Security.SSLConfigs).Create("LastCall", .ssl)
-        if $$$ISERR(sc) quit sc
-    }
     // SCO leaves Analytics switched off for its own web application; the IRIS BI dashboard needs it
     set sco("DeepSeeEnabled") = 1
     if ##class(Security.Applications).Exists("/csp/sc") do ##class(Security.Applications).Modify("/csp/sc", .sco)

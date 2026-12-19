@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs while the image is built: start IRIS, compile, load, build, stop. Any error stops the build.
 set -euo pipefail
+export WEATHER_URL=off  # the weather source is not there yet; the running container asks it
 iris start "$ISC_PACKAGE_INSTANCENAME" quietly
 iris session "$ISC_PACKAGE_INSTANCENAME" -U %SYS <<'X' | tee /tmp/install.log
 do ##class(Security.Users).UnExpireUserPasswords("*")

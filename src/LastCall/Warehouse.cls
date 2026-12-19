@@ -4,6 +4,7 @@ Class LastCall.Warehouse
 
 ClassMethod Today() As %DynamicObject
 {
+    do ##class(LastCall.Setup).WaitForCubes()
     set out = {"today": (##class(LastCall.Util).Today())}
     set out.tooOld = ..Kpi("LastCallStockTooOld"), out.toDecide = ..Kpi("LastCallLotsToDecide")
     set out.tooOldByItem = ..Kpi("LastCallStockTooOld", "item")
@@ -23,6 +24,17 @@ ClassMethod Today() As %DynamicObject
 /// Value of a Business KPI, from SCO's KPI API class. SCO rounds percentages up to a whole number, so the two counts behind
 /// a percentage are passed on too and the page divides them itself.
 ClassMethod Kpi(name As %String, by As %String = "") As %DynamicAbstractObject
+{
+    // SCO's own master task may be rebuilding this cube at this very moment; then the KPI fails and works again a moment later
+    for try = 1:1:5 {
+        try { set result = ..AskKpi(name, by), problem = "" } catch problem { hang 0.5 }
+        quit:'$isobject(problem)
+    }
+    if $isobject(problem) throw problem
+    quit result
+}
+
+ClassMethod AskKpi(name As %String, by As %String) As %DynamicAbstractObject [ Private ]
 {
     kill %request.Data("expandDimension")
     if by '= "" set %request.Data("expandDimension", 1) = by

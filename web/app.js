@@ -233,7 +233,7 @@ async function renderWarehouse() {
   const stores = w.lateByStore.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${s(r.value, 'late order')}` })).sort(down);
   const spell = w.spells[0], card = (size, title, text, body) => `<section class="card ${size}"><header><div><h2>${title}</h2><p>${text}</p></div></header><div class="body">${body}</div></section>`;
   const alert = spell ? `<p class="note"><b>Damp air ${spell.startsAt.slice(0, 10) <= w.today ? 'now' : 'from ' + nice(spell.startsAt) + ' ' + spell.startsAt.slice(11, 16)}:</b> ${s(spell.hours, 'hour')} in a row at 85% or more, peak ${Math.round(spell.peakHumidity)}%. Keep the dock doors shut and cover the cookies: ${s(w.cookieLots.lots, 'lot')}, ${s(w.cookieLots.units, 'unit')}. ${spell.issue ? `SCO issue ${esc(spell.issueStatus)}.` : ''}</p>`
-    : '<p class="note">No damp spell in the next seven days.</p>';
+    : `<p class="note">${w.humidity.length ? 'No damp spell in the next seven days.' : 'No weather readings for these days yet. SCO asks the weather source every minute until it answers.'}</p>`;
   $('#main').innerHTML = `
     <section class="hero"><div><h1>${pct(w.tooOld).toFixed(1)}% of our stock can no longer ship to a store.</h1>
       <p>The numbers here are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</p></div>
