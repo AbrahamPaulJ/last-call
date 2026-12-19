@@ -56,8 +56,8 @@ def _why(lot, lines, channels, names, today, recipes):
     buyers = [c for c in channels if c["uid"] != "basket" and planner.pay_each(c, lot["unitCost"]) > 0]
     paid = [c for c in buyers if c["uid"] in got]
     if basket:
-        parts = ", ".join(sorted(names[i].split(" (")[0] for i in recipes[basket["product"]]["parts"]))
-        extra = "%d short-life baskets, %s (%s), can be packed from stock we would give away. At %g%% of the list price, your assumption" % (
+        parts = ", ".join(sorted(names[i].split(" (")[0].lower() for i in recipes[basket["product"]]["parts"]))
+        extra = "%d short-life baskets can be packed from stock we would give away: %s, with %s. Your price for them: %g%% of the list price" % (
             basket["baskets"], names[basket["product"]], parts, by["basket"]["payPercent"])
     if not paid and not basket:
         closed = [c["name"].lower() for c in buyers if planner.last_day(c, lot["expires"]) < today]

@@ -58,12 +58,13 @@ main { padding: 26px 0 40px; display: grid; gap: 22px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-width: 0; }
 .card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .card > header > div { flex: 1 1 240px; }
+.card > header > .do { flex: 0 1 auto; display: flex; gap: 8px; }
 .card > header p { color: var(--soft); font-size: .92rem; }
 .card.now > header { background: var(--warn-tint); }
 .card .body { padding: 14px 18px; }
 .note { background: var(--warn-tint); color: var(--warn-ink); border-radius: 10px; padding: 12px 16px; }
 
-.lot { display: grid; grid-template-columns: minmax(190px, 1.05fr) minmax(280px, 2.3fr) 104px 186px; gap: 6px 20px; padding: 13px 18px; border-top: 1px solid var(--line); align-items: start; }
+.lot { display: grid; grid-template-columns: minmax(190px, 1.05fr) minmax(280px, 2.3fr) 124px 186px; gap: 6px 20px; padding: 13px 18px; border-top: 1px solid var(--line); align-items: start; }
 header + .lot { border-top: 0; }
 .lot .who b { display: block; }
 .lot .back { text-align: right; }
@@ -170,7 +171,13 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
   .lot { grid-template-columns: minmax(0, 1fr) auto; }
   .lot .do { grid-column: 1 / -1; grid-row: 3; }
   .lot .do button { flex: 1; min-height: 44px; }
-  .card > header button { width: 100%; }
+  .card > header > .do { flex: 1 1 100%; }
+  .card > header > .do button { flex: 1; min-height: 44px; }
+  .scroll table { min-width: 720px; }
+  dialog .scroll table { min-width: 0; }
+  .fact:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brand { min-height: 40px; }
   .bars .row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   td, th { padding: 8px; }
   .chart text { font-size: 24px; }

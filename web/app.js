@@ -3,7 +3,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Math.round(v).toLocaleString('en-US');
 const usd = (v, cents) => (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-const back = v => (v < 0 ? `costs ${usd(-v)}` : `${usd(v)} back`);
+const back = v => (v < 0 ? `costs ${usd(-v)}` : v ? `${usd(v)} back` : 'no money back');
 const SNAPSHOT = '2026-12-11';
 const asDate = iso => new Date(iso.slice(0, 10) + 'T12:00:00Z');
 const nice = iso => asDate(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '');
@@ -12,7 +12,7 @@ const s = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
 const pct = one => (one.whole ? 100 * one.part / one.whole : 0);
 const sum = (list, key) => list.reduce((a, x) => a + Number(x[key]), 0);
 
-const state = { tab: 'lastcall', plan: null, editing: null, split: {}, busy: false };
+const state = { tab: 'lastcall', plan: null, editing: null, split: {}, busy: false, unfolded: new Set(), folded: new Set() };
 
 async function api(method, path, body) {
   const reply = await fetch('api/' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -53,7 +53,7 @@ function lotRow(lot) {
   return `<article class="lot">
     <div class="who"><b>${esc(lot.name)}</b><span class="soft small">${s(lot.units, 'unit')}, lot ${no}<br>${expiry(lot)}</span></div>
     <div class="plan">${loads(lot.lines)}<p class="why">${esc(lot.why)}</p></div>
-    <div class="back num">${lot.cash < 0 ? `<b>${usd(-lot.cash)}</b><br><span class="soft small">to clear</span>` : `<b>${usd(lot.cash)}</b><br><span class="soft small">back of ${usd(lot.cost)}</span>`}</div>
+    <div class="back num">${lot.cash < 0 ? `<b>costs ${usd(-lot.cash)}</b>` : `<b>${usd(lot.cash)} back</b>`}<br><span class="soft small">cost us ${usd(lot.cost)}</span></div>
     <div class="do"><button type="button" class="main" data-act="approve" data-lot="${id}" aria-label="Approve lot ${no}">Approve</button>
       <button type="button" data-act="edit" data-lot="${id}" aria-expanded="${open}" aria-label="Change lot ${no}">Change</button></div>
     ${open ? editor(lot) : ''}
@@ -91,9 +91,10 @@ function tally() {
 }
 
 function groupsOf(plan) {
-  const groups = new Map();
+  const groups = new Map(), sunday = plus(plan.today, (7 - asDate(plan.today).getUTCDay()) % 7);
   for (const lot of plan.lots) {
-    const key = lot.category === 'Packaging' ? 'z-wrap' : lot.daysLeft < 0 ? 'y-expired' : lot.actBy;
+    const key = lot.category === 'Packaging' ? 'z-wrap' : lot.daysLeft < 0 ? 'y-expired'
+      : lot.actBy <= sunday ? lot.actBy : lot.actBy <= plus(sunday, 7) ? 'n-next' : 'o-later';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(lot);
   }
@@ -102,14 +103,21 @@ function groupsOf(plan) {
 
 function groupCard([key, lots]) {
   const today = state.plan.today, cash = sum(lots, 'cash'), size = `${s(lots.length, 'lot')}, ${s(sum(lots, 'units'), 'unit')}`;
-  let title = `Act by ${nice(key)}`, text = `${size}, ${back(cash)}`;
+  const days = lots.map(l => l.actBy).sort(), span = days[0] === days.at(-1) ? nice(days[0]) : `${nice(days[0])} to ${nice(days.at(-1))}`;
+  let title = key === 'n-next' ? `Next week, ${span}` : key === 'o-later' ? `Later, ${span}` : key[0] === '2' ? `Act by ${nice(key)}` : '', text = `${size}, ${back(cash)}`;
   if (key === today) title = `Act today, ${nice(key)}`;
   if (key === 'y-expired') { title = 'Already expired: out of the racks'; text = `${size}, ${usd(-cash)} to throw away`; }
   if (key === 'z-wrap') { title = 'Boxes and wrap: check the printed date'; text = `${size}, ${usd(sum(lots, 'cost'))} at cost. Not counted as money back.`; }
   if (key === today) text += '. Tomorrow the best offer for these is gone.';
+  // Only what has to happen first is open. The rest is one line each, with its totals, until Sam wants to look.
+  const open = state.unfolded.has(key) || (key === groupsOf(state.plan)[0][0] && !state.folded.has(key)) || lots.some(l => l.lot === state.editing);
+  const total = new Map();
+  for (const line of lots.flatMap(l => l.lines)) total.set(line.channel, (total.get(line.channel) || 0) + line.units);
+  const where = [...total].map(([uid, units]) => `<li style="--c:${colour(uid)}"><i class="dot"></i><span><b class="num">${n(units)}</b> ${esc(channel(uid).name)}</span></li>`).join('');
   return `<section class="card${key === today ? ' now' : ''}"><header><div><h2>${title}</h2><p>${text}</p></div>
-    ${lots.length > 1 ? `<button type="button" class="main" data-act="approveall" data-group="${esc(key)}">Approve all ${lots.length}</button>` : ''}</header>
-    ${lots.map(lotRow).join('')}</section>`;
+    <div class="do"><button type="button" data-act="fold" data-group="${esc(key)}" data-open="${open}" aria-expanded="${open}">${open ? 'Hide' : 'Show'} ${s(lots.length, 'lot')}</button>
+    <button type="button" class="main" data-act="approveall" data-group="${esc(key)}">Approve ${lots.length > 1 ? `all ${lots.length}` : 'it'}</button></div></header>
+    ${open ? lots.map(lotRow).join('') : `<div class="body"><ul class="loads">${where}</ul><p class="why">${esc([...new Set(lots.map(l => l.name.replace(/ \(.*/, '')))].join(', '))}</p></div>`}</section>`;
 }
 
 function pullSheet(plan) {
@@ -118,13 +126,14 @@ function pullSheet(plan) {
       <div class="body soft">Approve a lot and it lands here with the day it must leave. Print the sheet for the floor and tick lots off as they go.</div></section>`;
   }
   const item = d => `<li class="${esc(d.status)}"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)} has left">
-    <div><b class="what">${esc(d.name)}</b> <span class="soft small">lot ${esc(d.lotNumber)}</span><br><span class="small">${esc(d.summary)}</span>
+    <div><b class="what">${esc(d.name)}</b><br><span class="small"><span class="soft">Lot ${esc(d.lotNumber)}:</span> ${esc(d.summary)}</span>
       ${d.late ? '<br><span class="late small">Should have left already. Is it gone?</span>' : ''}
       <div class="acts"><button type="button" class="link" data-act="undo" data-ids="${esc(d.id)}">Undo</button><button type="button" class="link" data-act="sco" data-lot="${esc(d.lot)}">See it in SCO</button></div></div>
     <span class="num">${back(Number(d.cash))}</span></li>`;
   const open = plan.decided.filter(d => d.status === 'approved').sort((a, b) => (a.actBy < b.actBy ? -1 : 1)), gone = plan.decided.filter(d => d.status === 'gone');
   return `<section class="card"><header><div><h2>Pull sheet</h2><p>${s(open.length, 'lot')} to move${gone.length ? `, ${gone.length} gone` : ''}, ${back(plan.totals.decidedCash)}</p></div>
-    <button type="button" data-act="print">Print</button></header><div class="body sheet"><ul>${[...open, ...gone].map(item).join('')}</ul></div></section>`;
+    <button type="button" data-act="print">Print</button></header><div class="body sheet"><ul>${(state.sheetAll ? [...open, ...gone] : [...open, ...gone].slice(0, 6)).map(item).join('')}</ul>
+      ${open.length + gone.length > 6 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${open.length + gone.length}`}</button>` : ''}</div></section>`;
 }
 
 function prices(plan) {
@@ -166,7 +175,7 @@ async function heldBack() {
   try {
     if (state.held?.day !== day) state.held = { day, cost: sum((await api('GET', 'next-in-line')).buying, 'holdCost') };
     const line = $('#held');
-    if (line) line.innerHTML = `<b>Why this keeps happening:</b> ${usd(state.held.cost)} of goods is on order, across all items, that no supplier has shipped yet and nothing needs before Feb 1. <a href="#next">See which orders to hold back</a>`;
+    if (line) line.innerHTML = `<b>Why this keeps happening:</b> ${usd(state.held.cost)} of goods is on order, across all items, that no supplier has shipped yet and nothing needs before Feb 1. <a href="#next">See how much of each item</a>`;
   } catch { /* the plain link stays */ }
 }
 
@@ -341,6 +350,15 @@ const acts = {
     toast(ids.length > 1 ? `${ids.length} decisions undone. Their SCO issues are open again.` : 'Undone. The SCO issue is open again.');
   }),
   edit: b => edit(b.dataset.lot),
+  fold: b => {
+    const key = b.dataset.group, close = b.dataset.open === 'true', y = scrollY;
+    state[close ? 'folded' : 'unfolded'].add(key);
+    state[close ? 'unfolded' : 'folded'].delete(key);
+    if (close) state.editing = null;
+    renderLastCall();
+    scrollTo(0, y);
+    $(`[data-act=fold][data-group="${key}"]`)?.focus({ preventScroll: true });
+  },
   canceledit: () => { state.editing = null; renderLastCall(); },
   allhere: b => {
     state.split = { [b.dataset.channel]: state.plan.lots.find(l => l.lot === state.editing).units };
@@ -353,6 +371,7 @@ const acts = {
   sco: b => run(() => showSco(b.dataset.lot)),
   closedialog: () => $('#dialog').close(),
   print: () => printSheet(),
+  sheet: () => { const y = scrollY; state.sheetAll = !state.sheetAll; renderLastCall(); scrollTo(0, y); },
   resetprices: () => run(async () => { await api('POST', 'channels/reset', {}); await load(); toast('The start values are back.'); }),
   startover: () => run(async () => { await api('POST', 'reset', {}); state.editing = null; await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
   goto: b => run(async () => { await api('PUT', 'today', { today: b.dataset.day }); state.editing = null; await load(); scrollTo(0, 0); }),
