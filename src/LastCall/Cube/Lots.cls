@@ -32,8 +32,8 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
       <level name="day" displayName="Expiry day" timeFunction="DayMonthYear"/>
     </hierarchy>
   </dimension>
-  <measure name="units" displayName="Units" sourceProperty="quantity" aggregate="SUM" type="number" formatString="#,##0"/>
-  <measure name="cost" displayName="Cost" sourceProperty="inventoryValue" aggregate="SUM" type="number" formatString="$#,##0"/>
+  <measure name="units" displayName="Units" sourceProperty="quantity" aggregate="SUM" type="number" formatString="#,###"/>
+  <measure name="cost" displayName="Cost" sourceProperty="inventoryValue" aggregate="SUM" type="number" formatString="$#,###"/>
   <listing name="Lots" fieldList="uid,lotNumber,productId,quantity,expirationDate,inventoryValue,status"/>
 </cube>
 }

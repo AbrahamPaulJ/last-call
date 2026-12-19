@@ -21,7 +21,7 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
       <level name="day" displayName="Day" timeFunction="DayMonthYear"/>
     </hierarchy>
   </dimension>
-  <measure name="value" displayName="Order value" sourceProperty="orderValue" aggregate="SUM" type="number" formatString="$#,##0"/>
+  <measure name="value" displayName="Order value" sourceProperty="orderValue" aggregate="SUM" type="number" formatString="$#,###"/>
   <listing name="Orders" fieldList="uid,customerId,orderStatus,committedShipDate,requestedDeliveryDate,orderValue"/>
 </cube>
 }

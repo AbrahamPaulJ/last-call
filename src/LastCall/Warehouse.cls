@@ -14,7 +14,7 @@ ClassMethod Today() As %DynamicObject
     set out.overdue = ..Rows("SELECT %EXACT(s.name) AS name, COUNT(*) AS shipments FROM SC_Data.SupplyShipment h JOIN SC_Data.Supplier s ON s.uid = h.supplierId WHERE LastCall.Overdue(h.committedTimeOfArrival, h.actualTimeOfArrival) = 'Overdue' GROUP BY s.name")
     set out.damp = ..Kpi("LastCallDampSpell")
     set out.spells = ..Rows("SELECT d.uid, d.startsAt, d.endsAt, d.hours, d.peakHumidity, i.uid AS issue, i.status AS issueStatus, i.description FROM SC_Data.DampSpell d LEFT JOIN SC_Data.Issue i ON i.impactedObjectId = d.uid WHERE d.endsAt >= ? ORDER BY d.startsAt", out.today)
-    set out.humidity = ..Rows("SELECT observedAt, humidity FROM SC_Data.HumidityReading WHERE observedAt >= ? ORDER BY observedAt", out.today)
+    set out.humidity = ..Rows("SELECT observedAt, humidity FROM SC_Data.HumidityReading WHERE observedAt >= ? AND observedAt < DATEADD('day', 7, ?) ORDER BY observedAt", out.today, out.today)
     set out.cookieLots = ..Rows("SELECT COUNT(*) AS lots, SUM(i.quantity) AS units FROM SC_Data.ProductInventory i JOIN SC_Data.Product p ON p.uid = i.productId WHERE p.productCategory = 'Cookies' AND i.quantity > 0 AND i.expirationDate >= ?", out.today).%Get(0)
     set out.items = ..Rows("SELECT uid, name FROM SC_Data.Product WHERE type = 'Part' ORDER BY name")
     quit out

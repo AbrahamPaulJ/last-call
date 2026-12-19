@@ -179,9 +179,9 @@ function shipments(orders) {
 async function renderNext() {
   const d = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost');
   const orders = l => {
-    const list = shipments(l.orders);
-    if (!list.length) return '<span class="soft">None: an older lot covers the orders.</span>';
-    return `<details><summary>${s(list.length, 'shipment')}, first ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more</li>` : ''}</ul></details>`;
+    const list = shipments(l.orders), count = new Set(l.orders.map(o => o.order)).size;
+    if (!count) return '<span class="soft">None: an older lot covers the orders.</span>';
+    return `<details><summary>${s(count, 'store order')}, the oldest due ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more lines</li>` : ''}</ul></details>`;
   };
   $('#main').innerHTML = `
     <section class="hero"><div><h1>${s(sum(d.lots, 'units'), 'more unit')} get too old for stores in the next 7 days.</h1>
@@ -201,7 +201,7 @@ async function renderNext() {
 
 /* ---------- Warehouse ---------- */
 function bars(rows, { max, show }) {
-  const bar = (v, kind) => `<div class="track"><i class="fill ${kind}" style="width:${(80 * v / max).toFixed(1)}%"></i><span class="num small">${show(v)}</span></div>`;
+  const bar = (v, kind) => `<div class="track"><i class="fill ${kind}" style="width:calc((100% - 4.8em) * ${(v / max).toFixed(3)})"></i><span class="num small">${show(v)}</span></div>`;
   return `<div class="bars">${rows.map(r => `<div class="row" data-tip="${esc(r.tip)}"><span>${esc(r.label)}</span><div class="pair">${bar(r.value, '')}${r.second === undefined ? '' : bar(r.second, 'two')}</div></div>`).join('')}</div>`;
 }
 
@@ -242,15 +242,15 @@ async function renderWarehouse() {
         <div class="fact"><b class="num">${usd(w.revenue.value)}</b><span>of store orders placed since Nov 20.</span></div></div></section>
     ${alert}
     <div class="grid">
-      ${card('w6', 'Which suppliers deliver late', 'Share of deliveries that were on time, worst first.', `<div class="legend"><span style="--c:var(--outlet)"><i class="dot"></i>By the day the supplier promised</span><span style="--c:var(--staff)"><i class="dot"></i>By the date on our purchase order</span></div>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
+      <div class="stack w6">${card('', 'Which suppliers deliver late', 'Share of deliveries that were on time, worst first.', `<div class="legend"><span style="--c:var(--outlet)"><i class="dot"></i>By the day the supplier promised</span><span style="--c:var(--staff)"><i class="dot"></i>By the date on our purchase order</span></div>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
         <p class="small soft" style="margin-top:12px">On the road and past the promised day: ${w.overdue.map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'none'}.</p>`)}
-      ${card('w6', 'Humidity outside the warehouse', 'Twelve damp hours in a row open one SCO issue.', humidityChart(w.humidity))}
-      ${card('w4', 'Too old for stores, by item', 'Share of units expired or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%' }))}
-      ${card('w4', 'Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v) }))}
-      ${card('w4', 'Late orders by store', 'Who to call first.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v) }))}
-      ${card('w12', 'Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<div class="pick"><form class="ask" data-form="nextlot">
+      ${card('', 'Late orders by store', 'Who to call first.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v) }))}
+      ${card('', 'Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v) }))}</div>
+      <div class="stack w6">${card('', 'Humidity outside the warehouse', 'Twelve damp hours in a row open one SCO issue.', humidityChart(w.humidity))}
+      ${card('', 'Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<form class="ask" data-form="nextlot">
         <label>Item<select name="item">${w.items.map(i => `<option value="${esc(i.uid)}"${i.uid === 'PART007' ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
-        <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer"></div></div>`)}
+        <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer"></div>`)}
+      ${card('', 'Too old for stores, by item', 'Share of units expired or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%' }))}</div>
     </div>`;
   await nextLot('PART007', '');
 }

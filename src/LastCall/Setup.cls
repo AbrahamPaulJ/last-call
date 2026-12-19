@@ -58,10 +58,27 @@ ClassMethod StartingPoint() As %Status
 {
     kill ^LastCall("today"), ^LastCall("weather")
     &sql(UPDATE SC_Data.ProductInventory SET status = NULL WHERE status %STARTSWITH 'Last Call')
-    &sql(DELETE FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId IN (SELECT ID FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall'))
+    do ..DropAnalyses()
     &sql(DELETE FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall')
     &sql(DELETE FROM SC_Data.LotDecision)
     quit ##class(SC.Data.DisposalChannel).Reset()
+}
+
+/// The analyses of our issues, with the action scenarios they own.
+ClassMethod DropAnalyses() [ Private ]
+{
+    &sql(DECLARE mine CURSOR FOR SELECT a.ID INTO :id FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId
+         WHERE i.triggerObjectId %STARTSWITH 'LastCall')
+    &sql(OPEN mine)
+    for {
+        &sql(FETCH mine)
+        quit:SQLCODE
+        set analysis = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(id)
+        for i = 1:1:analysis.scenarios.Count() { do ##class(SC.Core.Data.Internal.ActionScenario).%DeleteId(analysis.scenarios.GetAt(i).%Id()) }
+        kill analysis
+        do ##class(SC.Core.Data.Internal.IssueAnalysis).%DeleteId(id)
+    }
+    &sql(CLOSE mine)
 }
 
 ClassMethod BuildAll() As %Status
@@ -132,7 +149,23 @@ ClassMethod AddToProduction() As %Status
     if $$$ISERR(sc) quit sc
     set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "Last Call Weather Process", "LastCall.Weather.Process", "Last Call", 1, 1, 1, "Readings, damp spells, issue")
     if $$$ISERR(sc) quit sc
-    quit $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "LastCall.BP.LotOptions", "LastCall.BP.LotOptions", "Last Call", 1, 1, 1, "Options for each lot, as SCO action scenarios")
+    set sc = $classmethod(util, "AddBusinessItem", ..#PRODUCTION, "LastCall.BP.LotOptions", "LastCall.BP.LotOptions", "Last Call", 1, 1, 1, "Options for each lot, as SCO action scenarios")
+    if $$$ISERR(sc) quit sc
+    quit ..AnalyzeFaster()
+}
+
+/// SCO hands out one issue analysis every 30 seconds, which is half an hour for 59 lots. Once a second is enough for us.
+ClassMethod AnalyzeFaster() As %Status
+{
+    set item = ##class(Ens.Config.Production).OpenItemByConfigName(..#PRODUCTION_"||Queue Issue Analysis", .sc)
+    if '$isobject(item) quit sc
+    for i = 1:1:item.Settings.Count() {
+        if item.Settings.GetAt(i).Name = "CallInterval" set item.Settings.GetAt(i).Value = 1
+    }
+    set sc = item.%Save()
+    if $$$ISERR(sc) quit sc
+    quit:'##class(Ens.Director).IsProductionRunning() $$$OK
+    quit ##class(Ens.Director).UpdateProduction()
 }
 
 /// The /lastcall web application. It opens without a login, with a role that can do only what the page needs.
@@ -146,6 +179,9 @@ ClassMethod PublishWeb() As %Status
         set sc = ##class(Security.SSLConfigs).Create("LastCall", .ssl)
         if $$$ISERR(sc) quit sc
     }
+    // SCO leaves Analytics switched off for its own web application; the IRIS BI dashboard needs it
+    set sco("DeepSeeEnabled") = 1
+    if ##class(Security.Applications).Exists("/csp/sc") do ##class(Security.Applications).Modify("/csp/sc", .sco)
     set app("NameSpace") = "SC", app("DispatchClass") = "LastCall.API", app("IsNameSpaceDefault") = 0
     set app("AutheEnabled") = $select($system.Util.GetEnviron("LASTCALL_LOGIN") = 1: 32, 1: 64)
     set app("MatchRoles") = ":%All", app("Description") = "Last Call"

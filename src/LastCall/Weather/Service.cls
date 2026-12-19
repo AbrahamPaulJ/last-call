@@ -8,7 +8,7 @@ Class LastCall.Weather.Service Extends Ens.BusinessService
 
 Parameter ADAPTER = "Ens.InboundAdapter";
 
-/// Address of the weather source
+/// Address of the weather source. The environment variable WEATHER_URL wins over this setting.
 Property URL As %String(MAXLEN = 300) [ InitialExpression = "http://weather:8080/v1/forecast" ];
 
 /// Business process that receives the forecast
@@ -48,7 +48,9 @@ Method Fetch(Output forecast As LastCall.Weather.Forecast) As %Status
     if '$isobject(place) quit $$$ERROR($$$GeneralError, "No SCO location "_..LocationId)
     set today = $zdateh(##class(LastCall.Util).Today(), 3)
 
-    do ##class(%Net.URLParser).Decompose(..URL, .url)
+    set address = $system.Util.GetEnviron("WEATHER_URL")
+    set:address="" address = ..URL
+    do ##class(%Net.URLParser).Decompose(address, .url)
     set http = ##class(%Net.HttpRequest).%New()
     set http.Server = url("host"), http.Timeout = 15
     if url("scheme") = "https" set http.Https = 1, http.SSLConfiguration = "LastCall"
@@ -61,7 +63,7 @@ Method Fetch(Output forecast As LastCall.Weather.Forecast) As %Status
     if http.HttpResponse.StatusCode '= 200 quit $$$ERROR($$$GeneralError, "Weather source answered "_http.HttpResponse.StatusCode)
 
     set answer = {}.%FromJSON(http.HttpResponse.Data), forecast = ##class(LastCall.Weather.Forecast).%New()
-    set forecast.locationId = ..LocationId, forecast.source = ..URL, forecast.dampFrom = ..DampFrom, forecast.spellHours = ..SpellHours
+    set forecast.locationId = ..LocationId, forecast.source = address, forecast.dampFrom = ..DampFrom, forecast.spellHours = ..SpellHours
     for i = 0:1:answer.hourly.time.%Size() - 1 {
         if answer.hourly."relative_humidity_2m".%GetTypeOf(i) '= "number" continue
         do forecast.hours.Insert(answer.hourly.time.%Get(i))
