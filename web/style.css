@@ -9,7 +9,6 @@
   --body:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{margin:0;padding-bottom:84px;background:var(--night);color:var(--ink);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%}
 a{color:var(--ink);text-underline-offset:3px}
 p{margin:0 0 8px}
@@ -171,6 +170,7 @@ button.band:hover,.band.sel{background:var(--night2)}
 .calledlist{list-style:none;margin:12px 0;padding:0}
 .calledlist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 14px;align-items:center;padding:10px 0 10px 12px;border-top:1px solid var(--rule);border-left:6px solid var(--safe)}
 .tag{display:inline-block;padding:3px 8px;background:var(--hot);color:var(--night);font:700 13px/1.2 var(--body);letter-spacing:.08em;vertical-align:middle}
+@media (min-width:900px){#prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 44px}#prices>h2,#prices>details{grid-column:1/-1}}
 #prices form{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
 #prices fieldset .soft{margin:8px 0 0;font-size:13px}
 fieldset input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--open)}
@@ -203,11 +203,18 @@ tfoot td{font-weight:700;border-bottom:0}
 .alert{margin:14px 0 0;padding:10px 12px;border-left:6px solid var(--hot);background:var(--night2)}
 .parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 44px;margin-top:28px;padding:0 var(--pad)}
 .part{padding:22px 0;border-top:1px solid var(--rule);min-width:0}
-.part.full{grid-column:1/-1}
+.parts.three{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:0}
+.three h2{font-size:24px}
+.three .brow{grid-template-columns:minmax(0,1fr);gap:0;padding:3px 0}
+.nline{display:grid;grid-template-columns:var(--wcol) minmax(0,1fr) auto;gap:0 14px;align-items:start;padding:10px var(--pad);border-top:1px solid var(--rule)}
+.nline summary{padding:6px 0}
+.lday{font:600 19px/1.2 var(--cond);font-stretch:75%;letter-spacing:.03em;text-transform:uppercase}
 .brow{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:10px;align-items:center;padding:4px 0;font-size:14px}
 .track{display:flex;align-items:center;gap:8px;margin:2px 0}
-.track i{display:block;height:13px;min-width:2px;background:var(--open)}
-.track i.two{background:var(--safe)}
+.track i{display:block;height:13px;min-width:2px;background:#93a1c0}
+.track i.two{background:#51607f}
+.track i.act{background:var(--open)}
+.k.p{background:#93a1c0}.k.q{background:#51607f}
 .track .num{font-size:13px}
 .part .legend{padding:8px 0}
 .ask{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:10px}
@@ -237,7 +244,9 @@ code{font-size:13px;overflow-wrap:anywhere}
   .slot #day{padding:16px var(--pad) 18px;background:var(--night2);border-bottom:5px solid var(--ink)}
   .work>#day{padding:16px var(--pad)}
   .under{padding-left:var(--pad)}
-  .parts{grid-template-columns:minmax(0,1fr)}
+  .parts,.parts.three{grid-template-columns:minmax(0,1fr)}
+  .nline{grid-template-columns:var(--wcol) minmax(0,1fr)}
+  .nline>.r{grid-column:2;text-align:left}
   .wide{display:none}
   .calledlist li{grid-template-columns:auto minmax(0,1fr) auto}
   .calledlist li>.do{grid-column:2/-1}
@@ -247,13 +256,14 @@ code{font-size:13px;overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
-.calledlist.parts2 li{grid-template-columns:minmax(0,1fr);line-height:1.6}
+.calledlist.parts2 li{border-left-color:var(--hot);grid-template-columns:minmax(0,1fr);line-height:1.6}
 .parts2 .pick{margin:2px 0 4px;font-size:26px}
 .calledlist .gone{opacity:.6}
 .calledlist .do{margin:0}
 .tick{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer}
 .tick input{width:22px;min-height:22px;accent-color:var(--safe)}
-.foot{display:flex;flex-wrap:wrap;gap:6px 24px;margin:34px var(--pad) 0;padding:14px 0;border-top:1px solid var(--rule);font-size:13.5px;color:var(--soft)}
+.foot{display:flex;flex-wrap:wrap;gap:6px 24px;margin:34px var(--pad) 0;padding:14px 0;border-top:1px solid var(--rule);font-size:13.5px;color:var(--soft);align-items:center}
+.foot a{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
 dialog{width:min(860px,94vw);max-height:88vh;padding:20px 22px;border:2px solid var(--ink);background:var(--night2);color:var(--ink)}
 dialog::backdrop{background:#000a}
 dialog h2{margin:0;font:700 28px/1 var(--cond);font-stretch:75%;text-transform:uppercase}

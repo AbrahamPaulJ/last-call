@@ -68,7 +68,7 @@ function say(p) {
   $('#say').innerHTML = `
     <p class="eyebrow">${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
     <h1>${head}</h1>
-    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : ''}
+    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}${hot && sum(due, 'cash') - w.cash > 0.5 ? `. On ${weekday(w.until)} about ${usd(sum(due, 'cash') - w.cash)} of it is still possible.` : ''}</span></div>` : ''}
     ${estimate}
     ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
     <ul class="also">
@@ -82,7 +82,7 @@ function say(p) {
       <li><b class="num">${n(good.units)} units</b> are still good but too old for stores. They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships; exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units are past their date.</li>
       <li><b class="num">${n(p.decided.length)} of ${n(p.lots.length + p.decided.length)}</b> lots are approved. Approving closes the lot's issue in SCO, Undo opens it again.</li>
       ${w.units > 0 && p.lots.length ? `<li>Waiting until ${nice(w.until)} also makes <b class="num">${n(w.units)}</b> more units too late for a normal food bank pickup. They want a call one working day ahead and come before the date on the pack.</li>` : ''}
-      <li>Nothing leaves on a Saturday, a Sunday, Christmas Day or New Year's Day, so those days are not in the list.</li>
+      <li>We count on the grocer and the food bank taking nothing on a Saturday, a Sunday, Christmas Day or New Year's Day, so those days are not in the list. Trucks to our own stores run every day.</li>
       <li>${friday ? 'The app opens on Friday, the day CrunchCo counted its stock. The question on a Friday is what can wait until Monday.' : 'Sales since Fri Dec 11 are not in the count.'}</li>
     </ul>`;
 }
@@ -261,7 +261,7 @@ function dayPanel(p) {
   const texts = p.messages.map((m, k) => `<button type="button" data-act="copy" data-i="${k}">Copy the ${esc(m.title[0].toLowerCase() + m.title.slice(1))}</button>`).join('');
   box.innerHTML = `<header><p class="eyebrow">${day === p.today ? 'Decide today' : 'Can wait until'}</p>
       <h2>${nice(day)}</h2>
-      <p>${lots.length ? `${s(lots.length, 'lot')} to decide${done.length ? `, ${n(done.length)} approved` : ''}. ${drop > 0.5 ? `<span class="hot num">${usd(drop)}</span> goes ${day === p.today ? 'tonight' : 'that night'} if nobody calls.` : ''}`
+      <p>${lots.length ? `${s(lots.length, 'lot')} to decide${done.length ? `, ${n(done.length)} approved` : ''}. ${drop > 0.5 ? `<span class="hot num">${usd(drop)}</span> gone by ${weekday(p.drain[i + 1].day)} if they wait.` : ''}`
       : `<b class="safeText">All ${s(done.length, 'lot')} approved.</b> ${next ? `Next: <button type="button" class="link" data-act="pick" data-day="${next}">${nice(next)}</button>` : ''}`}</p></header>
     ${load100(p, day)}
     ${done.length && texts ? `<div class="texts"><p><b>Now call them.</b> The app sends nothing: copy the text into your own mail.</p><div class="do">${texts}</div></div>` : ''}
@@ -272,14 +272,22 @@ function dayPanel(p) {
 }
 
 function called(p) {
-  const order = d => (d.status === 'gone' ? 'z' : '') + d.actBy, list = [...p.decided].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
-  const waiting = list.filter(d => d.status !== 'gone'), shown = state.sheetAll ? list : list.slice(0, 8);
+  const list = [...p.decided].sort((a, b) => (a.actBy < b.actBy ? -1 : a.actBy > b.actBy ? 1 : 0));
+  const waiting = list.filter(d => d.status !== 'gone'), shown = state.sheetAll ? list : list.filter(d => d.status === 'gone' || waiting.indexOf(d) < 8);
   $('#called').innerHTML = `<h2 class="safeText">Pull sheet${list.length ? `: ${s(waiting.length, 'lot')} to move` : ''}</h2>
     ${list.length ? `<div class="go1"><span class="soft num">${list.length - waiting.length ? `${list.length - waiting.length} gone. ` : ''}${back(p.totals.decidedCash)} if they say yes.</span><button type="button" data-act="print">Print for the floor</button>${list.length > 1 ? `<button type="button" data-act="undo" data-ids="${esc(list.map(d => d.id).join(','))}">Undo all ${list.length}</button>` : ''}</div>
       <ul class="calledlist">${shown.map(d => `<li class="${esc(d.status)}"><label class="tick"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)}, ${esc(d.name)}, has left"></label><div><b>${esc(d.name)}</b> <span class="soft">lot ${esc(d.lotNumber)}</span><br>${esc(d.summary)}${d.late ? '<br><span class="late">Should have left already. Is it gone?</span>' : ''}</div><span class="num ${kind(d.cash)}">${back(Number(d.cash))}</span>
         <span class="do"><button type="button" data-act="sco" data-lot="${esc(d.lot)}" aria-label="See lot ${esc(d.lotNumber)} in SCO">SCO</button><button type="button" data-act="undo" data-ids="${esc(d.id)}" aria-label="Undo lot ${esc(d.lotNumber)}">Undo</button></span></li>`).join('')}</ul>
-      ${list.length > 8 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}`
+      ${waiting.length > 8 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}`
     : '<p class="soft">Nothing approved yet. Approve a lot and it lands here with the day it must leave. Tick it off when it has left.</p>'}`;
+}
+
+/* The assumptions in two lines, always in view. */
+function terms(p) {
+  const by = uid => p.channels.find(c => c.uid === uid), g = by('outlet'), f = by('foodbank');
+  const also = ['staff', 'basket'].map(uid => `${by(uid).name.toLowerCase()} ${by(uid).active ? 'on' : 'off'}`).join(', ');
+  return `<b>${esc(g.name)}:</b> pays ${g.payPercent}% of our cost, needs ${g.minDaysLeft} days left, takes ${n(g.minUnits)} to ${n(g.weeklyLimit)} units of an item a week, ${g.bookDays ? `wants ${s(g.bookDays, 'working day')} notice` : 'our truck brings it the same day'}.
+    <b>Food bank:</b> free pickup, called ${s(f.bookDays, 'working day')} ahead. <b>Bin:</b> ${usd(by('bin').costEach, true)} a unit. <span class="soft">${esc(also[0].toUpperCase() + also.slice(1))}.</span>`;
 }
 
 function prices(p) {
@@ -292,13 +300,15 @@ function prices(p) {
   const buyer = [['payPercent', 'Pays, % of our cost', 1, 200], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Units of an item a week', 1]];
   $('#prices').innerHTML = `<h2><span class="tag">Assumptions</span> Your prices</h2>
     <p class="soft">Not CrunchCo data: the files have no grocer, staff shop or food bank. Every dollar on this page comes from these numbers and from what each unit cost us on the purchase orders. Put in what your buyers really offer, and the days above move.</p>
+    <p>${terms(p)}</p>
+    <details id="change"${state.change ? ' open' : ''}><summary>Change them</summary>
     <form data-form="prices">${set('outlet', [...buyer, ['bookDays', 'Notice they need, working days', 1, 5], ['minUnits', 'No trip under, units', 1]])}
       ${set('foodbank', [['minDaysLeft', 'Needs days left', 1, 20], ['bookDays', 'Call ahead, working days', 1, 5], ['costEach', 'Costs us, $ a unit', 0.01]])}
       ${set('bin', [['costEach', 'Costs us, $ a unit', 0.01]])}
       ${set('staff', buyer, true)}
       ${set('basket', [['payPercent', 'Sells at, % of list price', 1, 200], ['costEach', 'Wrap and packing, $', 0.01], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Of one kind a week', 1]], true)}
       <div class="end"><button class="main">Plan again</button><button type="button" data-act="resetprices">Start values</button></div>
-    </form>`;
+    </form></details>`;
 }
 
 function printSheet() {
@@ -347,7 +357,7 @@ function ahead(lots) {
     items.set(l.item, e);
   }
   const all = [...items.values()].sort((a, b) => b.cost - a.cost);
-  return all.map(e => `<tr><td><b>${esc(e.name)}</b></td><td class="r">${n(e.units)}</td><td class="r">${usd(e.cost)}</td><td>${nice(e.first)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * e.cost / all[0].cost).toFixed(1)}%"></i></td></tr>`).join('');
+  return all.map(e => `<tr><td><b>${esc(e.name)}</b></td><td class="r">${n(e.units)}</td><td class="r">${usd(e.cost)}</td><td class="wide">${nice(e.first)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * e.cost / all[0].cost).toFixed(1)}%"></i></td></tr>`).join('');
 }
 
 /* The short list turned round: one entry per missing part, with everything that waits for it. */
@@ -378,13 +388,15 @@ async function renderNext() {
         <li>The rest joins the Last call list, because we hold far more than stores have ordered. Store orders are packed in order of ship day, oldest stock first.</li></ul></section>
     <section class="stairsish" aria-label="Lots by their last day to ship to a store">
       <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins Last call the next day</span></p>
-      ${d.lots.map(l => `<div class="row"><div class="band has${l.lastShipDay === d.today ? ' today' : ''}"><span class="when"><b>${nice(l.lastShipDay)}</b><small>${l.lastShipDay === d.today ? 'last day: today' : 'last day to ship'}</small></span>
+      ${d.lots.filter(l => l.lastShipDay === d.today).map(l => `<div class="row"><div class="band has today"><span class="when"><b>${nice(l.lastShipDay)}</b><small>last day: today</small></span>
         <span class="bar"><i class="c" style="width:${(100 * l.taken / most).toFixed(2)}%"></i><i class="o" style="width:${(100 * l.leftOver / most).toFixed(2)}%"></i></span><span class="drop num plain">${n(l.leftOver)}<small>left over</small></span></div>
-        <div class="under"><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}, expires ${nice(l.expires)}. Orders can take <b class="num">${n(l.taken)}</b>.</span> ${orders(l)}</div></div>`).join('') || '<p class="soft">No lot crosses the line this week.</p>'}
+        <div class="under"><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}. Orders can take <b class="num">${n(l.taken)}</b>.</span> ${orders(l)}</div></div>`).join('')}
+      ${d.lots.filter(l => l.lastShipDay !== d.today).map(l => `<div class="nline"><b class="lday">${nice(l.lastShipDay)}</b><div><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}</span>${l.taken ? orders(l) : ''}</div><span class="num r">${l.leftOver ? `${n(l.leftOver)} left over` : '<span class="safeText">all can go</span>'}</span></div>`).join('')}
+      ${d.lots.length ? '<p class="soft under">These are days for store trucks. They leave on weekends too: a quarter of CrunchCo\'s past shipments did.</p>' : '<p class="soft under">No lot crosses the line this week.</p>'}
     </section>
     ${d.sellAhead.units ? `<section class="block"><h2>Sell ahead</h2>
       <p><b class="num huge">${n(d.sellAhead.units)} units</b> still ship to stores today, but no open order and no demand plan to ${nice(d.until)} uses them before they get too old. They cost us ${usd(d.sellAhead.cost)}. Offer them now: buyers pay more for longer dates.</p>
-      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th>First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
+      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th class="wide">First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
     <section class="block" id="hold"><h2>Stop buying what we already have</h2>
       <p class="soft">Needed is every open store order plus the whole demand plan to ${nice(d.until)}. Adding both overstates the need on purpose. Stock counts only for the days it can still ship to a store. Goods on the road count in full.</p>
       <div class="scroll"><table><thead><tr><th>Item</th><th class="r wide">Good stock</th><th class="r wide">On the road</th><th class="r wide">Needed</th><th class="r wide">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>
@@ -396,9 +408,11 @@ async function renderNext() {
 }
 
 /* ---------- Warehouse ---------- */
-function bars(rows, { max, show }) {
-  const bar = (v, two) => `<div class="track"><i class="${two ? 'two' : ''}" style="width:calc((100% - 5em) * ${(v / max).toFixed(3)})"></i><span class="num">${show(v)}</span></div>`;
-  return `<div class="bars">${rows.map(r => `<div class="brow" title="${esc(r.tip)}"><span>${esc(r.label)}</span><div>${bar(r.value)}${r.second === undefined ? '' : bar(r.second, true)}</div></div>`).join('')}</div>`;
+/* tone: 'act' is orange, for what Sam has to do something about. Everything else stays grey. */
+function bars(rows, { max, show, tone = '', first = 99 }) {
+  const bar = (v, two) => `<div class="track"><i class="${two ? 'two' : tone}" style="width:calc((100% - 5em) * ${(v / max).toFixed(3)})"></i><span class="num">${show(v)}</span></div>`;
+  const row = r => `<div class="brow" title="${esc(r.tip)}"><span>${esc(r.label)}</span><div>${bar(r.value)}${r.second === undefined ? '' : bar(r.second, true)}</div></div>`;
+  return `<div class="bars">${rows.slice(0, first).map(row).join('')}</div>${rows.length > first ? `<details><summary>${rows.length - first} more</summary><div class="bars">${rows.slice(first).map(row).join('')}</div></details>` : ''}`;
 }
 
 function hours(points, spell) {
@@ -427,17 +441,19 @@ async function renderWarehouse() {
         <li><b class="num huge">${pct(w.onTime).toFixed(1)}%</b> of supplier deliveries came by the day the supplier promised (${pct(w.asRequested).toFixed(1)}% by the date on our order).</li>
         <li><b class="num huge">${usd(w.revenue.value)}</b> of store orders placed since Nov 20.</li>
         <li class="soft">These numbers are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</li></ul></section>
-    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The same days carry a "damp air" mark on the days on the first page.</p>
+    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The first page marks these days "damp air".</p>
       ${hours(w.humidity, spell)}${alert}</section>
     <div class="parts">
-      ${part('Which suppliers deliver late', 'Share of deliveries on time, worst first.', `<p class="legend"><span><i class="k o"></i>by the day the supplier promised</span><span><i class="k c"></i>by the date on our purchase order</span></p>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
-        <p class="soft">On the road and past the promised day: ${w.overdue.map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'none'}.</p>`)}
+      ${part('Which suppliers deliver late', 'Share of deliveries on time, worst first.', `<p class="legend"><span><i class="k p"></i>by the day the supplier promised</span><span><i class="k q"></i>by the date on our purchase order</span></p>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
+        <p class="alert"><b class="hot">Call today:</b> ${s(sum(w.overdue, 'shipments'), 'truck')} on the road past the promised day. ${[...w.overdue].sort((a, b) => b.shipments - a.shipments).map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'None'}.</p>`)}
       ${part('Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<form class="ask" data-form="nextlot">
         <label>Item<select name="item">${w.items.map(i => `<option value="${esc(i.uid)}"${i.uid === 'PART007' ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
         <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer" aria-live="polite"></div>`)}
-      ${part('Late orders by store', 'How many orders wait at each store.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v) }))}
-      ${part('Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v) }))}
-      ${part('Too old for stores, by item', 'Share of units past their date or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%' }), 'full')}
+    </div>
+    <div class="parts three">
+      ${part('Late orders by store', 'Our own promise to the store has passed.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v), tone: 'act', first: 5 }))}
+      ${part('Too old for stores, by item', 'Share of units past their date or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%', first: 5 }))}
+      ${part('Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v), first: 5 }))}
     </div>`;
   await nextLot('PART007', '');
 }
@@ -585,7 +601,7 @@ const acts = {
   },
   savesplit: b => run(() => approve({ lot: b.dataset.lot, split: Object.fromEntries(Object.entries(state.split).filter(([, u]) => Number(u) > 0).map(([c, u]) => [c, Number(u)])) },
     d => `Your split is saved. ${d[0].summary}. SCO issue closed.`)),
-  toprices: () => { $('#prices')?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); },
+  toprices: () => { $('#change').open = true; $('#prices')?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); },
   resetprices: () => run(async () => { await api('POST', 'channels/reset', {}); await load(); toast('The start values are back.'); }),
   startover: () => run(async () => { await api('POST', 'reset', {}); Object.assign(state, { editing: null, open: null, sel: null, gone: [], groups: {}, loaded: {}, shown: {}, sheetAll: false }); await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
   forward: () => run(async () => {
@@ -606,7 +622,7 @@ document.addEventListener('click', e => {
   acts[b.dataset.act]?.(b);
 });
 document.addEventListener('change', e => { if (e.target.dataset.act === 'gone') acts.gone(e.target); });
-document.addEventListener('toggle', e => { if (e.target.id === 'why') state.why = e.target.open; }, true);
+document.addEventListener('toggle', e => { if (e.target.id === 'why') state.why = e.target.open; if (e.target.id === 'change') state.change = e.target.open; }, true);
 document.addEventListener('input', e => {
   if (!e.target.dataset.put) return;
   state.split[e.target.dataset.put] = Number(e.target.value || 0);

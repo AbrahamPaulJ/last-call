@@ -207,6 +207,11 @@ class Numbers(unittest.TestCase):
         self.assertLess(abs(ahead["units"] - total), len(ahead["lots"]) + 1)  # the app drops parts of a unit
         self.assertAlmostEqual(ahead["cost"], sum(l["units"] * self.cost[l["item"]] for l in ahead["lots"]), 1)
 
+    def test_store_trucks_run_every_day(self):
+        """The page says a quarter of the shipments to stores left on a weekend."""
+        days = [day(r["ShipDate"]).weekday() for r in rows("salesShipments") if r["ShipDate"]]
+        self.assertEqual((sum(d > 4 for d in days), len(days)), (1091, 4204))
+
     def test_trucks_with_missing_parts(self):
         names = {r["ID"]: r["Name"] for r in rows("suppliers")}
         ships, road = {r["ID"]: r for r in rows("supplyShipments") if not r["DeliveryDate"]}, Counter()

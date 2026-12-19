@@ -1,10 +1,10 @@
 # Last Call
 
-**TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it has not expired: 61,189 units, $317,034
-at cost, are still good but have fewer than 21 days left. Last Call gives Sam one page with every one of those lots: where it
-should go (outlet store, staff shop, short-life basket, food bank or bin), by which day, and how much money comes back. Sam
-approves or changes it. InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue, and Undo takes it
-back. A second page shows why it keeps happening, and the third is the contest dashboard.
+**TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is still good food: 61,189 units, $317,034
+at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
+waiting costs: **about $10,700 is gone by Monday** (our estimate, see [the assumptions](#what-is-data-and-what-is-an-assumption)). Sam
+approves or changes it, InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue, and Undo takes it back.
+A second page shows why it keeps happening. The third is the contest dashboard.
 
 ```bash
 git clone https://github.com/AbrahamPaulJ/last-call.git
@@ -18,32 +18,46 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 
 ## Five minutes as Sam
 
-1. **Read the top.** How much is too old for stores, what comes back, and what waiting until Monday costs.
-2. **Press "Approve all" under "Act today".** These lots lose their best offer tomorrow. They move to the pull sheet on the right,
-   and SCO closes one issue per lot.
-3. **Press "See it in SCO"** on one of them. You see the inventory record, the closed issue with Sam's name, the decision and the
-   options SCO stored with the issue.
-4. **Press "Undo".** The same SCO issue opens again and the lot gets its old status back.
-5. **Press "Show 13 lots" under "Next week", then "Change"** on the 6,164 butter cookies, and give the outlet more than its weekly limit. The money follows as you type.
-6. **Press "See Monday morning".** What was approved but not ticked off is now overdue, and the list has moved on.
-7. **Open "Next in line".** Lots that cross the 21-day line this week, the store orders that could still take them, and
-   $449,985 of goods on order that nothing needs before February.
+1. **Read the left side.** The big number is what the plan loses if nothing happens before Monday. Each bar below it is a working day:
+   its length is the money the plan still gets if Sam waits until that day, and the yellow end goes that night.
+2. **Look at the right side.** Today's load, door by door. One block is 100 units.
+3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot. Then copy the offer for the grocer
+   and the pickup request for the food bank. The app sends nothing itself.
+4. **Press "Undo"** at the bottom. The same SCO issues open again and the lots get their old status back.
+5. **Press a lot's name** for the reason, the split and "See it in SCO": the inventory record, the issue, the decision and the options SCO stored.
+   "Change the split" counts the money while you type.
+6. **Press "Go to Mon Dec 14"** and see what Friday cost.
+7. **Open "Next in line".** Lots that cross the 21-day line this week, 36,547 units to sell ahead, $449,985 of goods on order that nothing
+   needs before February, and the trucks to call about.
 8. **Open "Warehouse".** Late suppliers, late orders, revenue, humidity, and the next lot to pick.
 
-"Start over" at the bottom of the page puts everything back.
+"Start over" at the top right puts everything back.
 
 ## What is data and what is an assumption
 
-| From the CrunchCo files | Assumptions, all on the screen under "Your prices" |
+| From the CrunchCo files | Our assumptions, all under "Your prices" on the page |
 |---|---|
-| Lots, units, expiry days, orders, deliveries | Outlet store: pays 30% of our cost, needs 7 days left, takes 1,000 units of an item a week |
-| Unit cost: purchase order line value / quantity. Every item has exactly one price in all 2,974 lines. | Staff shop: pays 50% of our cost, needs 1 day left, takes 100 units of an item a week |
-| Basket list price: store order line value / quantity | Short-life basket: sells at half the list price, $4 for wrap and packing, needs 7 days left, 100 of a kind a week |
-| Recipes: SCO's bill of materials | Food bank: free, needs 2 days left. No tax benefit counted. Bin: $0.10 a unit |
+| Lots, units, expiry days, orders, deliveries | A **local discount grocer** pays 20% of our cost, needs 7 days left, and takes 100 to 1,000 units of an item a week |
+| Unit cost: purchase order line value / quantity. Every item has exactly one price in all 2,974 lines. | **Our own truck** drops the load off the same day |
+| Recipes: SCO's bill of materials | The **food bank** comes free of charge on a working day before the date on the pack, and wants a call one working day ahead |
+| Store prices: store order line value / quantity | The bin costs $0.10 a unit |
 
-The files have no outlet, staff shop or food bank in them, so **the money on the first page is a plan, not a result**. Put in your own
-prices and it plans again. Boxes and wrap carry expiry dates too (4,056 units). Cardboard does not go stale, so the app says "check the date"
-and never counts them as money back.
+The files have no grocer and no food bank in them, so **the money on the first page is an estimate, not a result**. How much it moves:
+
+| | Whole plan | Gone by Monday |
+|---|---|---|
+| As assumed, 20% of cost | $25,296 | $10,702 |
+| The grocer pays 10% | $12,062 | $5,532 |
+| The grocer pays 30% | $38,530 | $15,873 |
+| The grocer needs one day's notice | $14,955 | $1,526 |
+
+We found no solid public figure for what a closeout buyer pays, so we show the range. Two more ways out are switched off at the start, because
+they are harder to defend in the busiest week: a staff shop, and short-life gift baskets packed only from stock nobody pays for.
+
+**Food past its date** is not written off. 11,717 units are past the date or too close to it for a normal pickup. The app says "ask the food bank
+first, bin it if they say no", and counts it as binned until they say yes. Check whether the label is a best-by or a use-by date: the files do not say.
+
+**Boxes and wrap** carry expiry dates too (4,056 units). Cardboard does not go stale, so the app says "check the date" and counts no money for them.
 
 ## The four tasks
 
@@ -64,6 +78,8 @@ Log in with `SuperUser` / `SYS`, the image's own demo login.
   3,380 units as too old would give 64,569 instead of 61,189.
 - "Today" is Friday Dec 11 2026, the day of the snapshot. The arrows at the top move it.
 - An order is late when it has not fully shipped and the ship day we committed to has passed: 93 orders.
+- Trucks to stores run every day: 1,091 of CrunchCo's 4,204 past store shipments left on a Saturday or Sunday. The grocer and the food bank
+  are planned for working days only.
 - Damp means 85% humidity or more, 12 hours in a row. Readings are outdoors. We have no sensor inside and do not pretend to.
 
 ## Last Call on top of SCO
@@ -76,14 +92,13 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
         Sam approves > SC.Data.LotDecision + lot status + issue closed (one transaction) > Undo reverses all three
 ```
 
-- **The planner** is [about 170 lines of plain Python](python/lastcall/planner.py) that run inside IRIS. The channel that pays best picks first. Each week it takes the lots
-  that run out of time first, up to its limit. What nobody pays for can become a short-life basket if SCO's bill of materials has a recipe
-  that can be packed from give-away stock alone, for example the Nutcracker Nut Sampler: almonds, cashews and mixed nuts. The oldest lot in a basket sets its last day. The rest goes to the food bank while there is time. Every lot has its reason in one or two
-  sentences.
+- **The planner** is [plain Python](python/lastcall/planner.py) that runs inside IRIS. The grocer and the food bank take nothing on a weekend or a holiday. A lot makes one
+  trip to a door, and none for fewer than 100 units. For every item it tries every way to spread the lots over the weeks and takes the one that sells
+  most. What nobody pays for goes to the food bank while there is time. Every lot has its reason in one or two sentences.
 - **Issues** are SCO's own: opened by the KPI, closed through SCO, and closed by SCO itself when a lot no longer matches.
 - **Decisions are never deleted.** Undo marks them "undone".
 - **Next in line** adds all open store orders to the whole demand plan up to Jan 31, which overstates the need on purpose. Stock counts
-  only for days on which it can still ship. What is left over can be held back.
+  only for days on which it can still ship. What is left over can be held back, or sold ahead while it is fresh.
 
 ## Install
 
@@ -91,7 +106,7 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
 |---|---|
 | Needs | Docker with Compose v2, about 4 GB of free memory and 8 GB of disk |
 | First start | 2 minutes on our machine once the SCO image is there. The image itself is a 1.6 GB download. |
-| Tested on | @@PLATFORM@@ |
+| Tested on | Docker 29 in WSL2 (Ubuntu) on Windows 11, opened in Chromium. 16 GB of memory in all. |
 | Not tested on | macOS and Docker Desktop. The SCO image is x86-64. |
 | Other port | `LASTCALL_PORT=8080 docker compose up -d --build --wait` |
 | Live weather | `WEATHER_URL=https://api.open-meteo.com/v1/forecast docker compose up -d` |
@@ -108,18 +123,19 @@ The page opens without a login because it is a demo. `LASTCALL_LOGIN=1 docker co
 docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 ```
 
-@@TESTS@@ They start the app over, so your clicks are lost.
+50 tests, about 40 seconds. They start the app over, so your clicks are lost.
 
-- [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code.
+- [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
-- [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases.
+- [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).
 
 ## Limits
 
 - One warehouse, one stock count. Nothing is known about sales after Dec 11, also when you look at Monday.
 - Approving does not lower the stock in SCO. A lot is marked and reserved for its way out; taking it off the books is left to the real stock count.
-- The weekly limits are per item. A truck size or a driver is not planned.
+- The weekly limits are per item. Truck size and driver are not planned. On Friday the plan needs the grocer to take 11,480 units the same day.
+- "Approved" means Sam has decided. Nobody outside has said yes yet.
 
 ## Bonuses
 
@@ -144,4 +160,5 @@ Abraham Paul Jaison, Adelaide. I picked the problem and decided what the app sho
 drafted this text. The app itself uses no AI model: every recommendation follows the rules above and can be checked by hand.
 
 MIT licence. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). Dataset by InterSystems, from
-[sc-developer-contest-setup](https://github.com/isc-chlangle/sc-developer-contest-setup).
+[sc-developer-contest-setup](https://github.com/isc-chlangle/sc-developer-contest-setup). Font: Barlow Condensed, SIL Open Font License
+([licence](web/condensed-LICENSE.txt)), used where Bahnschrift is not installed.

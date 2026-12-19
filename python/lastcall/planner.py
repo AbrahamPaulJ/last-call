@@ -5,7 +5,7 @@ Plain Python, no IRIS in here, so it can be read and tested on its own. Money co
   * the channel settings, which are Sam's assumptions and can be changed on the screen.
 
 The rules, in words:
-  * Nothing leaves on a weekend or a holiday. A deadline that falls on one moves back to the working day before it.
+  * Outside buyers and the food bank take nothing on a weekend or a holiday. A deadline on one moves back to the working day before.
   * The channel that pays best picks first. A lot makes one trip to a door, not several, and no trip for a handful of units.
     Every way to spread the lots of an item over the weeks is tried, and the one that sells most is taken.
   * What nobody pays for goes to the food bank, which is told one working day ahead and picks up before the date on the pack.
