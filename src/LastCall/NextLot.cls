@@ -6,7 +6,7 @@ Class LastCall.NextLot
 ClassMethod Find(item As %String, days As %String = "", qty As %String = "") As %DynamicObject
 {
     set:days="" days = ##class(LastCall.Util).#STOREDAYS
-    if (days '? 1.4N) || (qty '? .9N) quit {"httpStatus": "400 Bad Request", "error": "days and qty must be whole numbers"}
+    if (days '? 1.4N) || (qty '? .9N) || (qty?1."0") quit {"httpStatus": "400 Bad Request", "error": "days and qty must be whole numbers, and qty at least 1"}
     set name = "", today = ##class(LastCall.Util).Today()
     &sql(SELECT name INTO :name FROM SC_Data.Product WHERE uid = :item)
     if SQLCODE quit {"httpStatus": "404 Not Found", "error": ("No item "_item), "hint": "Items are PART001 to PART016"}

@@ -83,7 +83,7 @@ ClassMethod Install(root As %String = "/opt/lastcall", dataset As %String = "/op
     // an empty dataset means: use what is in SCO
     set ^LastCall("root") = root
     set sc = $$$OK
-    for step = "LoadData", "FillGaps", "StartingPoint", "DefineKpis", "AllowHttps", "AddToProduction", "PublishWeb", "BuildAll", "RaiseIssues" {
+    for step = "LoadData", "FillGaps", "StartingPoint", "DefineKpis", "AllowHttps", "AddToProduction", "PublishWeb", "BuildAll", "GrantTables", "RaiseIssues" {
         set t = $zhorolog
         try {
             set sc = $select(step = "LoadData": ..LoadData(dataset), 1: $classmethod("LastCall.Setup", step))
@@ -291,6 +291,23 @@ ClassMethod PublishWeb() As %Status
     set app("MatchRoles") = ":LastCall", app("Description") = "Last Call"
     if ##class(Security.Applications).Exists("/lastcall") quit ##class(Security.Applications).Modify("/lastcall", .app)
     quit ##class(Security.Applications).Create("/lastcall", .app)
+}
+
+/// The role of the page may read and write SCO's tables and our own, nothing else.
+ClassMethod GrantTables() As %Status
+{
+    set sc = $$$OK
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT DISTINCT TABLE_SCHEMA FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA %STARTSWITH 'LastCall'")
+    set schemas = $listbuild("SC_Data", "SC_Core_Data", "SC_Core_Data_Internal", "SC_Core_Analytics_KPI")
+    while rs.%Next() { set schemas = schemas_$listbuild(rs.%GetData(1)) }
+    for i = 1:1:$listlength(schemas) {
+        set grant = ##class(%SQL.Statement).%ExecDirect(, "GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA "_$list(schemas, i)_" TO LastCall")
+        if grant.%SQLCODE < 0 set sc = $$$ADDSC(sc, $$$ERROR($$$SQLCode, grant.%SQLCODE, grant.%Message))
+    }
+    // our own SQL functions: DaysLeft, Overdue and so on
+    set grant = ##class(%SQL.Statement).%ExecDirect(, "GRANT EXECUTE ON SCHEMA LastCall TO LastCall")
+    if grant.%SQLCODE < 0 set sc = $$$ADDSC(sc, $$$ERROR($$$SQLCode, grant.%SQLCODE, grant.%Message))
+    quit sc
 }
 
 /// Create or replace one of SCO's Business KPI definitions.
