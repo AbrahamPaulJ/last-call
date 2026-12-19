@@ -146,7 +146,7 @@ ClassMethod File(path As %String) As %Status
         }
         set path = "index.html"
     }
-    set type = $case($piece(path, ".", *), "html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json", "svg": "image/svg+xml", : "")
+    set type = $case($piece(path, ".", *), "html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json", "svg": "image/svg+xml", "woff": "font/woff", "txt": "text/plain", : "")
     set file = ##class(LastCall.Setup).WebPath()_"/"_path
     if (type = "") || '$match(path, "[A-Za-z0-9._-]+") || '##class(%File).Exists(file) {
         set %response.Status = "404 Not Found"

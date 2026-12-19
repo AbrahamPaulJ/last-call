@@ -88,6 +88,15 @@ class Numbers(unittest.TestCase):
             self.assertAlmostEqual(r["cash"], friday * r["payPercent"] / 100 - ask_friday / 10, 0)
         self.assertAlmostEqual(totals["wait"]["cash"], (friday - monday) * 0.2 + (ask_monday - ask_friday) / 10, 0)
 
+    def test_waiting_at_other_prices_and_with_a_days_notice(self):
+        totals, late = self.plan["totals"], self.plan["totals"]["wait"]["units"] / 10
+        friday, monday = self.grocer(TODAY), self.grocer(date(2026, 12, 14))
+        for r in totals["wait"]["range"]:
+            self.assertAlmostEqual(r["cash"], (friday - monday) * r["payPercent"] / 100 + late, 0)
+        slow_friday, slow_monday = self.grocer(date(2026, 12, 14)), self.grocer(date(2026, 12, 15))  # the truck leaves one working day later
+        self.assertAlmostEqual(totals["notice"]["cash"], slow_friday * 0.2 - totals["askFirst"]["units"] / 10, 0)
+        self.assertAlmostEqual(totals["notice"]["wait"], (slow_friday - slow_monday) * 0.2 + late, 0)
+
     def test_drain(self):
         """Money per day of waiting, worked out again for every day: grocer sales that are still possible, less the bin."""
         food = [(day(r["ExpirationDate"]), float(r["Quantity"])) for r in self.lots if left(r) < 21 and r["ProductId"] != "PART016"]

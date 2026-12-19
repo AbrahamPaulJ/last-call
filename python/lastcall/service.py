@@ -180,6 +180,13 @@ def _range(waiting, channels, today, taken, recipes):
     return out
 
 
+def _waiting(waiting, channels, today, tomorrow, taken, recipes, **grocer):
+    """(plan today, lost by waiting) when the grocer's settings are changed."""
+    tried = [dict(c, **grocer) if c["uid"] == "outlet" else c for c in channels]
+    now, later = (planner.cash(planner.plan(waiting, tried, d, taken, recipes)) for d in (today, tomorrow))
+    return now, round(now - later, 2)
+
+
 def _drain(waiting, channels, today, taken, recipes):
     """What the open lots still bring if Sam waits: one entry per working day, until waiting longer costs nothing more."""
     out, when = [], today
@@ -242,6 +249,10 @@ def plan():
 
     tomorrow = planner.work_day_after(today + timedelta(days=1))  # on a Friday the question is "can it wait until Monday?"
     later = planner.plan(waiting, channels, tomorrow, taken, recipes)
+    lost = [{"payPercent": p, "cash": _waiting(waiting, channels, today, tomorrow, taken, recipes, payPercent=float(p))[1]} for p in RANGE]
+    decided_cash = round(sum(float(d["cash"] or 0) for d in decisions), 2)
+    grocer = next(c for c in channels if c["uid"] == "outlet")
+    slower = _waiting(waiting, channels, today, tomorrow, taken, recipes, bookDays=grocer["bookDays"] + 1)
     binned = lambda r: planner.units_by_channel(r).get("bin", 0)
     bin_cost = next(c["costEach"] for c in channels if c["uid"] == "bin")
     food = [l for l in waiting if l["category"] != planner.PACKAGING]
@@ -266,9 +277,10 @@ def plan():
                          "lots": sum(any(line["channel"] == "bin" for line in lines) for lines in result.values())},
             "range": _range(waiting, channels, today, taken, recipes),
             "doNothing": -round(sum(l["units"] for l in food) * bin_cost, 2),
-            "decidedCash": round(sum(float(d["cash"] or 0) for d in decisions), 2),
+            "decidedCash": decided_cash,
+            "notice": {"bookDays": grocer["bookDays"] + 1, "cash": round(slower[0] + decided_cash, 2), "wait": slower[1]},
             "wait": {"until": tomorrow.isoformat(), "cash": round(planner.cash(result) - planner.cash(later), 2),
-                     "units": binned(later) - binned(result)}}})
+                     "units": binned(later) - binned(result), "range": lost}}})
 
 
 def decide(request):

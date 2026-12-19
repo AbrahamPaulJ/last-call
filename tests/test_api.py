@@ -13,7 +13,7 @@ LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "category": str, 
 CHANNEL = {"uid": str, "name": str, "payPercent": NUMBER, "costEach": NUMBER, "minDaysLeft": (int, type(None)),
            "weeklyLimit": (int, type(None)), "note": str, "active": bool, "bookDays": int, "minUnits": int}
 TOTALS = {"stockUnits": int, "goodButTooOld": dict, "expired": dict, "exactlyOnLimit": int, "waiting": dict, "doNothing": NUMBER,
-          "decidedCash": NUMBER, "wait": dict, "askFirst": dict, "range": list}
+          "decidedCash": NUMBER, "wait": dict, "askFirst": dict, "range": list, "notice": dict}
 NEXT = {"today": str, "until": str, "lots": list, "short": list, "buying": list, "sellAhead": dict}
 NEXT_LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "units": int, "cost": NUMBER, "expires": str, "daysLeft": int,
             "lastShipDay": str, "taken": int, "leftOver": int, "blockedBy": list, "orders": list}
@@ -72,7 +72,7 @@ class WrongRequests(unittest.TestCase):
 
     def test_the_page_and_its_files(self):
         base = URL[:-len("/api")]
-        for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/style.css", "text/css"), ("/openapi.json", "application/json")):
+        for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/style.css", "text/css"), ("/condensed.woff", "font/woff"), ("/openapi.json", "application/json")):
             with urllib.request.urlopen(base + path, timeout=30) as reply:
                 self.assertTrue(reply.headers["Content-Type"].startswith(kind), path)
                 self.assertTrue(reply.read(10), path)

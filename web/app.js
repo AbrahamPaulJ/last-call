@@ -1,18 +1,22 @@
 'use strict';
+/* The page of Last Call. Everything it shows comes from the REST API of LastCall.API; every press goes back there. */
 const $ = (s, root = document) => root.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Math.round(v).toLocaleString('en-US');
 const usd = (v, cents) => (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-const back = v => (v < 0 ? `costs ${usd(-v)}` : v ? `${usd(v)} back` : 'no money back');
+const back = v => (v < 0 ? `costs ${usd(-v)} to clear` : v ? `${usd(v)} back` : 'no money back');
 const SNAPSHOT = '2026-12-11';
 const asDate = iso => new Date(iso.slice(0, 10) + 'T12:00:00Z');
 const nice = iso => asDate(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '');
+const weekday = iso => asDate(iso).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 const plus = (iso, days) => { const d = asDate(iso); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const s = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
 const pct = one => (one.whole ? 100 * one.part / one.whole : 0);
 const sum = (list, key) => list.reduce((a, x) => a + Number(x[key]), 0);
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 899px)');
 
-const state = { tab: 'lastcall', plan: null, editing: null, split: {}, busy: false, unfolded: new Set(), folded: new Set() };
+const state = { tab: 'lastcall', plan: null, sel: null, open: null, editing: null, split: {}, groups: {}, loaded: {}, busy: false, gone: [], shown: {}, pricesFor: '' };
+try { state.gone = JSON.parse(sessionStorage.gone || '[]'); } catch { /* a fresh visit */ }
 
 async function api(method, path, body) {
   const reply = await fetch('api/' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -22,57 +26,168 @@ async function api(method, path, body) {
   return data;
 }
 
+const channel = uid => state.plan.channels.find(c => c.uid === uid) || { name: uid };
+const kind = cash => (cash > 0 ? 'pay' : cash < 0 ? 'cost' : 'free');
+
 let toastTimer;
 function toast(text, { undo, bad } = {}) {
   const t = $('#toast');
   t.className = 'on' + (bad ? ' bad' : '');
   t.innerHTML = `<span>${esc(text)}</span>` + (undo ? `<button type="button" data-act="undo" data-ids="${esc(undo.join(','))}">Undo</button>` : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = ''; }, undo ? 12000 : 6000);
+  toastTimer = setTimeout(() => { t.className = ''; }, undo ? 14000 : 7000);
 }
 
-/* ---------- Last Call ---------- */
-const colour = uid => `var(--${esc(uid)})`;
-const channel = uid => state.plan.channels.find(c => c.uid === uid) || { name: uid };
-
-function loads(lines) {
-  const one = l => {
-    const when = l.channel === 'recheck' ? '' : ` by ${nice(l.by)}`, money = l.cash > 0 ? `, ${usd(l.cash)}` : '';
-    return `<li style="--c:${colour(l.channel)}"><i class="dot"></i><span><b class="num">${n(l.units)}</b> ${esc(channel(l.channel).name)}<span class="soft">${when}${money}</span></span></li>`;
+/* A number that walks to its new value, so Sam sees which totals an action moved. */
+function count(el, key, to, show) {
+  const from = state.shown[key] ?? to;
+  state.shown[key] = to;
+  if (!el) return;
+  if (calm.matches || from === to) { el.textContent = show(to); return; }
+  const t0 = performance.now(), step = now => {
+    const k = Math.min(1, (now - t0) / 550), e = 1 - (1 - k) ** 3;
+    el.textContent = show(from + (to - from) * e);
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
   };
-  return `<ul class="loads">${lines.map(one).join('')}</ul>`;
+  requestAnimationFrame(step);
+}
+
+/* ---------- Last call: the statement ---------- */
+const round = v => Math.round(v * 100) / 100;
+
+function say(p) {
+  const t = p.totals, w = t.wait, due = p.lots.filter(l => l.actBy < w.until), friday = p.today === SNAPSHOT, grocer = channel('outlet');
+  const lost = sum(state.gone, 'cash'), lostUnits = sum(state.gone, 'units'), hot = p.lots.length && w.cash > 0.5;
+  const head = hot
+    ? `<span class="big hot num" id="bignum"></span><span class="l2">gone by ${weekday(w.until)}</span><span class="l3">unless ${due.length === 1 ? 'this lot is' : `these ${n(due.length)} lots are`} dealt with today.</span>`
+    : `<span class="big safe num" id="bignum"></span><span class="l2">approved in time</span><span class="l3">${p.lots.length ? `${s(p.lots.length, 'lot')} can wait until ${weekday(w.until)}.` : 'Every lot has a place to go.'}</span>`;
+  const low = w.range[0], high = w.range.at(-1), whole = t.waiting.cash + t.decidedCash;
+  const notice = hot && grocer.bookDays === 0 ? `<br><b class="num">${usd(Math.max(0, t.notice.wait))}</b> if the grocer needs a day's notice.` : '';
+  const estimate = `<div class="est"><p>${hot ? `Our estimate: <b class="num">${usd(low.cash)} to ${usd(high.cash)}</b>, as the grocer pays ${low.payPercent} to ${high.payPercent}% of cost.${notice}` : `Our estimate, once they say yes. The whole plan is ${usd(whole)}.`}</p>
+      <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <a href="#prices" data-act="toprices">Change the assumptions</a></p></details></div>`;
+  $('#say').innerHTML = `
+    <p class="eyebrow">${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
+    <h1>${head}</h1>
+    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : ''}
+    ${estimate}
+    ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
+    <ul class="also">
+      ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}. It could save the most food.</li>` : ''}
+      ${state.held ? `<li><a href="#next"><b class="num">${usd(state.held)}</b> on order that nothing needs before Feb 1</a> Why this keeps happening.</li>` : ''}
+    </ul>`;
+  count($('#bignum'), hot ? 'lost' : 'won', hot ? w.cash : Math.max(0, t.decidedCash), v => usd(v));
+  const good = t.goodButTooOld;
+  $('#facts').innerHTML = `<h2>What these numbers rest on</h2>
+    <ul class="facts cols">
+      <li><b class="num">${n(good.units)} units</b> are still good but too old for stores. They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships; exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units are past their date.</li>
+      <li><b class="num">${n(p.decided.length)} of ${n(p.lots.length + p.decided.length)}</b> lots are approved. Approving closes the lot's issue in SCO, Undo opens it again.</li>
+      ${w.units > 0 && p.lots.length ? `<li>Waiting until ${nice(w.until)} also makes <b class="num">${n(w.units)}</b> more units too late for a normal food bank pickup. They want a call one working day ahead and come before the date on the pack.</li>` : ''}
+      <li>Nothing leaves on a Saturday, a Sunday, Christmas Day or New Year's Day, so those days are not in the list.</li>
+      <li>${friday ? 'The app opens on Friday, the day CrunchCo counted its stock. The question on a Friday is what can wait until Monday.' : 'Sales since Fri Dec 11 are not in the count.'}</li>
+    </ul>`;
+}
+
+/* Everything that has to be decided on one day: what is still open and what is already approved. */
+const openOn = (p, day) => p.lots.filter(l => l.actBy === day);
+const doneOn = (p, day) => p.decided.filter(d => d.actBy === day);
+
+/* ---------- Last call: the stairs. One band a day. Its length is the money the plan still gets if Sam waits until that day. ---------- */
+function stairs(p) {
+  const box = $('#stairs'), drain = p.drain, caught = Math.max(0, p.totals.decidedCash), lost = sum(state.gone, 'cash'), pos = v => Math.max(0, v);
+  const scale = Math.max(1, caught + pos(drain[0].cash) + lost), w = v => (100 * v / scale).toFixed(2) + '%';
+  const byDay = {};
+  for (const l of p.lots) (byDay[l.actBy] ||= []).push(l);
+  for (const d of p.decided) if (d.actBy >= p.today) byDay[d.actBy] ||= [];
+  let last = 0;
+  drain.forEach((d, i) => { if (i < drain.length - 1 && (byDay[d.day] || drain[i].cash - drain[i + 1].cash > 0.005)) last = i; });
+  const spell = state.wh?.spells?.[0], damp = day => spell && day >= spell.startsAt.slice(0, 10) && day <= spell.endsAt.slice(0, 10);
+  const rows = [];
+  if (state.gone.length) rows.push({ key: 'gone', gone: true });
+  for (let i = 0; i <= last; i++) rows.push({ key: drain[i].day, day: drain[i].day, lots: byDay[drain[i].day], keep: pos(drain[i + 1].cash), cut: pos(drain[i].cash) - pos(drain[i + 1].cash), drop: drain[i].cash - drain[i + 1].cash, after: drain[i + 1].cash });
+
+  if (!$('.shead', box)) {
+    box.innerHTML = `<p class="legend"><span><i class="k c"></i><b class="num" id="lg-c"></b> approved, stays whatever the day</span><span><i class="k o"></i><b class="num" id="lg-o"></b> still open</span><span><i class="k t"></i>goes that night</span></p>
+      <div class="shead" aria-hidden="true"><span>Decide by</span><span>What the plan still gets if you wait until that day</span><span>Goes that night</span></div><p class="sfoot soft" id="sfoot"></p>`;
+  }
+  $('#sfoot').textContent = rows.some(r => r.after < 0) ? 'Where the orange has run out, waiting longer only adds what the bin costs.' : '';
+  count($('#lg-c'), 'caught', p.totals.decidedCash, v => usd(v));
+  count($('#lg-o'), 'open', p.totals.waiting.cash, v => usd(v));
+
+  const have = new Map([...box.querySelectorAll('.row')].map(e => [e.dataset.key, e])), day = $('#day');
+  let prev = $('.shead', box);
+  for (const r of rows) {
+    let el = have.get(r.key);
+    const tag = r.lots ? 'BUTTON' : 'DIV';
+    if (el && el.firstElementChild.tagName !== tag) {
+      const fresh = document.createElement(tag === 'BUTTON' ? 'button' : 'div');
+      fresh.innerHTML = el.firstElementChild.innerHTML;
+      el.firstElementChild.replaceWith(fresh);
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'row';
+      el.dataset.key = r.key;
+      el.innerHTML = `<${tag.toLowerCase()}><span class="when"></span><span class="bar"><i class="c"></i><i class="o"></i><i class="t"></i><i class="g"></i></span><span class="drop num"></span></${tag.toLowerCase()}><div class="slot"></div>`;
+    }
+    have.delete(r.key);
+    if (prev.nextElementSibling !== el) prev.after(el);
+    prev = el;
+    const band = el.firstElementChild, seg = c => band.querySelector('.bar .' + c);
+    if (r.gone) {
+      const g = state.gone;
+      band.className = 'band past';
+      band.querySelector('.when').innerHTML = `<b>${nice(g[0].from)}</b><small>${g.at(-1).to !== g[0].from ? 'to ' + nice(g.at(-1).to) + ', ' : ''}passed</small>`;
+      seg('c').style.width = w(caught); seg('o').style.width = w(pos(drain[0].cash)); seg('t').style.width = '0%'; seg('g').style.width = w(lost);
+      band.querySelector('.drop').innerHTML = `${usd(lost)}<small>gone</small>`;
+      continue;
+    }
+    const today = r.day === p.today, picked = r.day === state.sel && !!r.lots;
+    band.className = 'band' + (today ? ' today' : '') + (r.lots ? ' has' : ' thin') + (picked ? ' sel' : '');
+    el.classList.toggle('open', picked);
+    band.querySelector('.when').innerHTML = `<b>${nice(r.day)}</b>` + (r.lots || today || damp(r.day) ? `<small>${[today ? 'today' : '', r.lots ? (r.lots.length ? s(r.lots.length, 'lot') : 'all approved') : '', damp(r.day) ? 'damp air' : ''].filter(Boolean).join(', ')}</small>` : '');
+    seg('c').style.width = w(caught); seg('o').style.width = w(r.keep); seg('t').style.width = w(r.cut); seg('g').style.width = '0%';
+    band.querySelector('.drop').innerHTML = r.drop > 0.005 ? usd(r.drop) + (today ? '<small>tonight</small>' : '') : '';
+    if (r.lots) {
+      band.type = 'button';
+      band.dataset.act = 'pick';
+      band.dataset.day = r.day;
+      band.setAttribute('aria-expanded', picked);
+      band.setAttribute('aria-label', `${nice(r.day)}${today ? ', today' : ''}: ${s(r.lots.length, 'lot')} to decide, ${back(round(sum(r.lots, 'cash')))}. ${usd(Math.max(0, r.drop))} goes that night.`);
+    }
+  }
+  for (const el of have.values()) {
+    if (el.contains(day)) $('.work').appendChild(day);
+    el.remove();
+  }
+  const slot = narrow.matches && state.sel ? box.querySelector(`.row[data-key="${state.sel}"] .slot`) : null, home = slot || $('.work');
+  if (day.parentNode !== home) home.appendChild(day);
+}
+
+/* ---------- Last call: the lots of one day ---------- */
+const doorName = l => (l.channel === 'bin' && l.askFirst ? 'Ask the food bank, else bin' : channel(l.channel).name);
+
+function lines(list) {
+  return `<ul class="go">${list.map(l => `<li class="${kind(l.cash)}"><b class="num">${n(l.units)}</b><span class="door">${esc(doorName(l))}</span><span class="soft">${l.channel === 'recheck' ? '' : l.channel === 'bin' && l.askFirst ? 'ask today' : 'by ' + nice(l.by)}${l.bookBy && l.channel === 'foodbank' ? `, call by ${nice(l.bookBy)}` : ''}${l.baskets ? `, ${n(l.baskets)} baskets` : ''}</span><span class="num m">${l.cash ? back(l.cash) : ''}</span></li>`).join('')}</ul>`;
 }
 
 function expiry(lot) {
-  if (lot.daysLeft < 0) return `Expired ${nice(lot.expires)}`;
-  return `Expires ${nice(lot.expires)}, ${lot.daysLeft === 0 ? 'today' : s(lot.daysLeft, 'day') + ' left'}`;
-}
-
-function lotRow(lot) {
-  const id = esc(lot.lot), no = esc(lot.lotNumber), open = state.editing === lot.lot;
-  return `<article class="lot">
-    <div class="who"><b>${esc(lot.name)}</b><span class="soft small">${s(lot.units, 'unit')}, lot ${no}<br>${expiry(lot)}</span></div>
-    <div class="plan">${loads(lot.lines)}<p class="why">${esc(lot.why)}</p></div>
-    <div class="back num">${lot.cash < 0 ? `<b>costs ${usd(-lot.cash)}</b>` : `<b>${usd(lot.cash)} back</b>`}<br><span class="soft small">cost us ${usd(lot.cost)}</span></div>
-    <div class="do"><button type="button" class="main" data-act="approve" data-lot="${id}" aria-label="Approve lot ${no}">Approve</button>
-      <button type="button" data-act="edit" data-lot="${id}" aria-expanded="${open}" aria-label="Change lot ${no}">Change</button></div>
-    ${open ? editor(lot) : ''}
-  </article>`;
+  if (lot.daysLeft < 0) return `date was ${nice(lot.expires)}`;
+  return lot.daysLeft === 0 ? 'expires today' : `${s(lot.daysLeft, 'day')} left`;
 }
 
 function editor(lot) {
   const way = o => {
     const name = esc(channel(o.channel).name), id = `put-${o.channel}`;
-    if (!o.open) return `<div class="way shut"><b>${name}</b><span class="small soft">${lot.daysLeft < 0 ? 'Closed: the lot has expired' : `Closed since ${nice(plus(o.lastDay, 1))}`}</span></div>`;
+    if (!o.open) return `<div class="way shut"><b>${name}</b><span class="soft">${lot.daysLeft < 0 ? 'Closed: past the date' : 'Closed: too close to the date'}</span></div>`;
     const each = o.each > 0 ? `${usd(o.each, true)} back per unit` : o.each < 0 ? `costs ${usd(-o.each, true)} per unit` : 'no money, no cost';
-    return `<div class="way" style="--c:${colour(o.channel)}"><label for="${id}"><i class="dot"></i>${name}</label>
+    return `<div class="way"><label for="${id}">${name}</label>
       <div class="put"><input id="${id}" type="number" inputmode="numeric" min="0" max="${o.most || lot.units}" step="1" placeholder="units" value="${state.split[o.channel] || 0}" data-put="${esc(o.channel)}">
       ${o.most ? '' : `<button type="button" data-act="allhere" data-channel="${esc(o.channel)}" aria-label="All units to ${name}">All</button>`}</div>
-      <span class="small soft">${o.askFirst ? 'only if they said yes' : each}${o.lastDay ? `, until ${nice(o.lastDay)}` : ''}${o.most ? `. At most ${n(o.most)}, for the ${esc(o.product)}` : ''}</span></div>`;
+      <span class="soft">${o.askFirst ? 'only after they said yes' : each}${o.lastDay ? `, until ${nice(o.lastDay)}` : ''}${o.most ? `. At most ${n(o.most)}, for the ${esc(o.product)}` : ''}</span></div>`;
   };
   return `<div class="edit"><p>Where should the ${n(lot.units)} units go? You may go over a weekly limit if the buyer has agreed to it.</p>
     <div class="ways">${lot.options.map(way).join('')}</div>
-    <div class="end"><p id="tally"></p><button type="button" class="main" data-act="savesplit" data-lot="${esc(lot.lot)}">Save my split</button><button type="button" data-act="canceledit">Cancel</button></div></div>`;
+    <div class="end"><p id="tally" aria-live="polite"></p><button type="button" class="main" data-act="savesplit" data-lot="${esc(lot.lot)}">Save my split</button><button type="button" data-act="canceledit">Cancel</button></div></div>`;
 }
 
 function tally() {
@@ -85,114 +200,133 @@ function tally() {
     money += units * o.each;
   }
   const rest = lot.units - placed;
-  out.innerHTML = rest === 0 ? `All ${n(lot.units)} units placed: ${back(money)}.`
+  out.innerHTML = rest === 0 ? `All ${n(lot.units)} units placed: ${back(round(money))}.`
     : `<span class="over">${rest > 0 ? `${s(rest, 'unit')} still without a place.` : `${s(-rest, 'unit')} too many.`}</span>`;
   $('[data-act=savesplit]').disabled = rest !== 0;
 }
 
-function groupsOf(plan) {
-  const groups = new Map(), sunday = plus(plan.today, (7 - asDate(plan.today).getUTCDay()) % 7);
-  for (const lot of plan.lots) {
-    const key = lot.category === 'Packaging' ? 'z-wrap' : lot.daysLeft < 0 ? 'y-expired'
-      : lot.actBy <= sunday ? lot.actBy : lot.actBy <= plus(sunday, 7) ? 'n-next' : 'o-later';
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(lot);
+function lotRow(lot) {
+  const id = esc(lot.lot), no = esc(lot.lotNumber), open = state.open === lot.lot, editing = state.editing === lot.lot;
+  return `<article class="lot" data-row="${id}">
+    <button type="button" class="name" data-act="open" data-lot="${id}" aria-expanded="${open}"><b>${esc(lot.name)}</b><span class="soft num">${s(lot.units, 'unit')}, ${expiry(lot)}</span></button>
+    <span class="sum num ${kind(lot.cash)}">${lot.cash > 0 ? usd(lot.cash) : lot.cash < 0 ? `costs ${usd(-lot.cash)}` : 'free'}</span>
+    <button type="button" class="main" data-act="approve" data-lot="${id}" aria-label="Approve lot ${no}, ${esc(lot.name)}">Approve</button>
+    ${open ? `<div class="more">${lines(lot.lines)}<p class="why">${esc(lot.why)}</p><p class="why">Lot ${no}, expires ${nice(lot.expires)}. It cost us ${usd(lot.cost)}.</p>
+      ${editing ? editor(lot) : `<div class="do"><button type="button" data-act="edit" data-lot="${id}" aria-label="Change lot ${no}, ${esc(lot.name)}">Change the split</button><button type="button" data-act="sco" data-lot="${id}">See it in SCO</button></div>`}</div>` : ''}
+  </article>`;
+}
+
+/* The load of the day, door by door. One block is 100 units; it fills when its lot is approved. */
+function load100(p, day) {
+  const doors = new Map(), put = (l, done) => {
+    const key = l.channel === 'bin' && l.askFirst ? 'ask' : l.channel, e = doors.get(key) || { key, line: l, units: 0, done: 0, cash: 0 };
+    e.units += l.units;
+    e.cash += l.cash;
+    if (done) e.done += l.units;
+    doors.set(key, e);
+  };
+  openOn(p, day).forEach(x => x.lines.forEach(l => put(l, false)));
+  doneOn(p, day).forEach(x => x.split.forEach(l => put(l, true)));
+  const order = [...p.channels.map(c => c.uid)], at = e => (e.key === 'ask' ? 3.5 : order.indexOf(e.key));
+  return `<ul class="doors" aria-label="The load, door by door">${[...doors.values()].sort((a, b) => at(a) - at(b)).map(e => {
+    const all = Math.ceil(e.units / 100), full = e.done === e.units ? all : Math.floor(e.done / 100), key = day + e.key, was = state.loaded[key] ?? full;
+    state.loaded[key] = full;
+    const tail = e.units % 100;
+    const blocks = Array.from({ length: all }, (_, i) => `<i class="${i < full ? 'in' : ''}${i < full && i >= was ? ' new' : ''}" style="${i === all - 1 && tail ? `--part:${tail}%;` : ''}${i < full && i >= was ? `--wait:${Math.min(900, (i - was) * 9)}ms` : ''}"></i>`).join('');
+    return `<li class="${e.key === 'ask' || e.key === 'bin' ? 'cost' : e.cash > 0 ? 'pay' : 'free'}"><div class="dhead"><b class="num">${n(e.units)}</b><span class="door">${esc(doorName(e.line))}</span><span class="num m">${e.key === 'ask' ? `${usd(-e.cash)} to bin if they say no` : e.cash ? back(round(e.cash)) : e.key === 'recheck' ? 'boxes and wrap' : 'free pickup'}</span></div>
+      <div class="blocks" role="img" aria-label="${n(e.done)} of ${n(e.units)} units approved">${blocks}</div></li>`;
+  }).join('')}</ul><p class="scale"><i></i> 100 units to move <i class="in"></i> approved</p>`;
+}
+
+const GROUPS = [
+  ['go', 'To sell or give away', l => !l.askFirst && l.category !== 'Packaging'],
+  ['ask', 'Ask the food bank first', l => l.askFirst],
+  ['wrap', 'Boxes and wrap: look at them first', l => l.category === 'Packaging']];
+
+function dayPanel(p) {
+  const box = $('#day'), day = state.sel, lots = day ? openOn(p, day) : [], done = day ? doneOn(p, day) : [];
+  if (!day || !(lots.length + done.length)) {
+    box.innerHTML = p.lots.length ? '' : `<h2>All done.</h2><p class="soft">Every lot has a place to go. <a href="#next">Next in line</a> shows the lots that get too old next.</p>`;
+    return;
   }
-  return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
-}
-
-function groupCard([key, lots]) {
-  const today = state.plan.today, cash = sum(lots, 'cash'), size = `${s(lots.length, 'lot')}, ${s(sum(lots, 'units'), 'unit')}`;
-  const days = lots.map(l => l.actBy).sort(), span = days[0] === days.at(-1) ? nice(days[0]) : `${nice(days[0])} to ${nice(days.at(-1))}`;
-  let title = key === 'n-next' ? `Next week, ${span}` : key === 'o-later' ? `Later, ${span}` : key[0] === '2' ? `Act by ${nice(key)}` : '', text = `${size}, ${back(cash)}`;
-  if (key === today) title = asDate(today).getUTCDay() === 5 ? `Before the weekend, ${nice(key)}` : `Act today, ${nice(key)}`;
-  if (key === 'y-expired') { title = 'Past the date: ask the food bank first'; text = `${size}. Counted as binned (${usd(-cash)}) until they say yes.`; }
-  if (key === 'z-wrap') { title = 'Boxes and wrap: check the printed date'; text = `${size}, ${usd(sum(lots, 'cost'))} at cost. Not counted as money back.`; }
-  if (key === today) text += '. After that the best way out for these is gone.';
-  // Only what has to happen first is open. The rest is one line each, with its totals, until Sam wants to look.
-  const open = state.unfolded.has(key) || (key === groupsOf(state.plan)[0][0] && !state.folded.has(key)) || lots.some(l => l.lot === state.editing);
-  const total = new Map();
-  for (const line of lots.flatMap(l => l.lines)) total.set(line.channel, (total.get(line.channel) || 0) + line.units);
-  const where = [...total].map(([uid, units]) => `<li style="--c:${colour(uid)}"><i class="dot"></i><span><b class="num">${n(units)}</b> ${esc(channel(uid).name)}</span></li>`).join('');
-  return `<section class="card${key === today ? ' now' : ''}"><header><div><h2>${title}</h2><p>${text}</p></div>
-    <div class="do"><button type="button" data-act="fold" data-group="${esc(key)}" data-open="${open}" aria-expanded="${open}">${open ? 'Hide' : 'Show'} ${s(lots.length, 'lot')}</button>
-    <button type="button" class="main" data-act="approveall" data-group="${esc(key)}">Approve ${lots.length > 1 ? `all ${lots.length}` : 'it'}</button></div></header>
-    ${open ? lots.map(lotRow).join('') : `<div class="body"><ul class="loads">${where}</ul><p class="why">${esc([...new Set(lots.map(l => l.name.replace(/ \(.*/, '')))].join(', '))}</p></div>`}</section>`;
-}
-
-function pullSheet(plan) {
-  if (!plan.decided.length) {
-    return `<section class="card"><header><div><h2>Pull sheet</h2><p>Nothing approved yet.</p></div></header>
-      <div class="body soft">Approve a lot and it lands here with the day it must leave. Print the sheet for the floor and tick lots off as they go.</div></section>`;
-  }
-  const item = d => `<li class="${esc(d.status)}"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)} has left">
-    <div><b class="what">${esc(d.name)}</b><br><span class="small"><span class="soft">Lot ${esc(d.lotNumber)}:</span> ${esc(d.summary)}</span>
-      ${d.late ? '<br><span class="late small">Should have left already. Is it gone?</span>' : ''}
-      <div class="acts"><button type="button" class="link" data-act="undo" data-ids="${esc(d.id)}">Undo</button><button type="button" class="link" data-act="sco" data-lot="${esc(d.lot)}">See it in SCO</button></div></div>
-    <span class="num">${back(Number(d.cash))}</span></li>`;
-  const open = plan.decided.filter(d => d.status === 'approved').sort((a, b) => (a.actBy < b.actBy ? -1 : 1)), gone = plan.decided.filter(d => d.status === 'gone');
-  return `<section class="card"><header><div><h2>Pull sheet</h2><p>${s(open.length, 'lot')} to move${gone.length ? `, ${gone.length} gone` : ''}, ${back(plan.totals.decidedCash)}</p></div>
-    <button type="button" data-act="print">Print</button></header><div class="body sheet">${plan.messages.length ? `<div class="texts">${plan.messages.map((m, i) => `<button type="button" data-act="copy" data-i="${i}">Copy: ${esc(m.title.toLowerCase())} (${s(m.units, 'unit')})</button>`).join('')}<p class="small soft">The app sends nothing. Paste it into your own mail.</p></div>` : ''}<ul>${(state.sheetAll ? [...open, ...gone] : [...open, ...gone].slice(0, 6)).map(item).join('')}</ul>
-      ${open.length + gone.length > 6 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${open.length + gone.length}`}</button>` : ''}</div></section>`;
-}
-
-function prices(plan) {
-  const by = uid => plan.channels.find(c => c.uid === uid);
-  const field = (c, key, label, step, max) => `<label>${label}<input type="number" min="0" step="${step}" ${max ? `max="${max}"` : ''} value="${c[key] ?? ''}" placeholder="${key === 'weeklyLimit' ? 'no limit' : '0'}" data-price="${esc(c.uid)}.${key}"></label>`;
-  const set = (uid, fields) => `<fieldset${fields.length > 3 ? ' class="four"' : ''}><legend style="--c:${colour(uid)}"><i class="dot"></i>${esc(by(uid).name)}</legend>${fields.map(f => field(by(uid), ...f)).join('')}</fieldset>`;
-  const onOff = uid => `<label class="switch"><input type="checkbox" data-switch="${uid}" ${by(uid).active ? 'checked' : ''}> Use the ${esc(by(uid).name.toLowerCase())}</label>`;
-  const buyer = [['payPercent', 'Pays, % of cost', 1, 200], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Units of an item a week', 1]];
-  return `<section class="card"><header><div><h2>Your prices</h2><p>Assumptions, not CrunchCo data: the files have no grocer, staff shop or food bank. Put in what your buyers really offer.</p></div></header>
-    <form class="body prices" data-form="prices">${set('outlet', [...buyer, ['minUnits', 'No trip under, units', 1]])}${onOff('staff')}${by('staff').active ? set('staff', buyer) : ''}
-      ${onOff('basket')}${!by('basket').active ? '' : set('basket', [['payPercent', 'Sells at, % of list price', 1, 200], ['costEach', 'Wrap and packing, $', 0.01], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Of one kind a week', 1]])}
-      ${set('foodbank', [['minDaysLeft', 'Needs days left', 1, 20], ['bookDays', 'Book ahead, working days', 1, 5], ['costEach', 'Costs us, $ a unit', 0.01]])}
-      ${set('bin', [['costEach', 'Costs us, $ a unit', 0.01]])}
-      <div class="end"><button class="main">Plan again</button><button type="button" class="link" data-act="resetprices">Start values</button></div>
-    </form></section>`;
-}
-
-function renderLastCall() {
-  const p = state.plan, t = p.totals, good = t.goodButTooOld, all = p.lots.length + p.decided.length, wait = t.wait;
-  const worse = wait.cash > 0 || wait.units > 0;
-  const friday = p.today === SNAPSHOT;
-  $('#main').innerHTML = `
-    <section class="hero"><div><h1>${s(good.units, 'unit')} are still good, but too old for stores.</h1>
-      <p>They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships. Exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units have already expired.</p>
-      <p>${friday ? 'The app opens on Friday, the day CrunchCo counted its stock.' : 'Stock as counted on Fri Dec 11. Sales since then are not in it.'} <button type="button" class="link inline" data-act="goto" data-day="${friday ? plus(SNAPSHOT, 3) : SNAPSHOT}">${friday ? 'See Monday morning' : 'Back to Friday'}</button></p></div>
-      <div class="facts"><div class="fact"><b class="num">${usd(t.waiting.cash + t.decidedCash)}</b><span>could come back. It depends on the grocer: ${usd(t.range[0].cash)} if they pay ${t.range[0].payPercent}% of our cost, ${usd(t.range.at(-1).cash)} at ${t.range.at(-1).payPercent}%.</span></div>
-        ${p.lots.length ? `<div class="fact${worse ? ' hot' : ''}"><b class="num">${usd(Math.max(0, wait.cash))}</b><span>lost by waiting until ${nice(wait.until)}${wait.units > 0 ? `, and ${n(wait.units)} more units are then too late for a normal food bank pickup` : ''}.</span></div>` : ''}
-        <div class="fact"><b class="num">${p.decided.length} of ${all}</b><span>lots decided. ${p.lots.length ? `${s(p.lots.length, 'SCO issue')} still open.` : 'Nothing is waiting for you.'}</span></div></div></section>
-    <p class="note" id="held">Why does this keep happening? <a href="#next">See what is still on order</a>.</p>
-    <div class="cols"><div class="stack">${p.lots.length ? groupsOf(p).map(groupCard).join('')
-      : '<section class="card"><div class="body"><h2>All done for today.</h2><p class="soft">Every lot has a place to go. <a href="#next">Next in line</a> shows the lots that get too old next.</p></div></section>'}</div>
-      <aside class="stack">${pullSheet(p)}${prices(p)}</aside></div>`;
+  const i = p.drain.findIndex(d => d.day === day), drop = i >= 0 && p.drain[i + 1] ? p.drain[i].cash - p.drain[i + 1].cash : 0;
+  const due = p.lots.filter(l => l.actBy < p.totals.wait.until).length, next = p.lots.map(l => l.actBy).filter(d => d > day).sort()[0];
+  const group = ([key, title, fits]) => {
+    const mine = lots.filter(fits);
+    if (!mine.length) return '';
+    const open = state.groups[key] ?? (key === 'go' || !lots.some(GROUPS[0][2]));
+    return `<section class="group"><header><h3><button type="button" data-act="group" data-group="${key}" aria-expanded="${open}">${title}<span class="soft num">${s(mine.length, 'lot')}, ${s(sum(mine, 'units'), 'unit')}</span></button></h3>
+      <button type="button" data-act="approvegroup" data-group="${key}" aria-label="Approve ${mine.length}: ${title}">Approve ${mine.length > 1 ? 'all ' + mine.length : 'it'}</button></header>${open || mine.some(l => l.lot === state.open) ? mine.map(lotRow).join('') : ''}</section>`;
+  };
+  const texts = p.messages.map((m, k) => `<button type="button" data-act="copy" data-i="${k}">Copy the ${esc(m.title[0].toLowerCase() + m.title.slice(1))}</button>`).join('');
+  box.innerHTML = `<header><p class="eyebrow">${day === p.today ? 'Decide today' : 'Can wait until'}</p>
+      <h2>${nice(day)}</h2>
+      <p>${lots.length ? `${s(lots.length, 'lot')} to decide${done.length ? `, ${n(done.length)} approved` : ''}. ${drop > 0.5 ? `<span class="hot num">${usd(drop)}</span> goes ${day === p.today ? 'tonight' : 'that night'} if nobody calls.` : ''}`
+      : `<b class="safeText">All ${s(done.length, 'lot')} approved.</b> ${next ? `Next: <button type="button" class="link" data-act="pick" data-day="${next}">${nice(next)}</button>` : ''}`}</p></header>
+    ${load100(p, day)}
+    ${done.length && texts ? `<div class="texts"><p><b>Now call them.</b> The app sends nothing: copy the text into your own mail.</p><div class="do">${texts}</div></div>` : ''}
+    ${lots.length && due !== lots.length ? `<div class="go1"><button type="button" class="main" data-act="approveall" data-day="${esc(day)}">Approve ${lots.length > 1 ? `all ${lots.length}` : 'it'} for ${nice(day)}</button><span class="soft num">${back(round(sum(lots, 'cash')))}</span></div>` : ''}
+    ${lots.length ? `<button type="button" class="fold" data-act="lots" aria-expanded="${!!state.showLots}">${state.showLots ? 'Hide' : 'Show'} the ${s(lots.length, 'lot')}</button>` : ''}
+    <div class="lots${state.showLots || state.open ? ' open' : ''}">${GROUPS.map(group).join('')}</div>`;
   tally();
-  heldBack();
 }
 
-/* The reason behind the list, from the second page. It loads after the list, so the list never waits for it. */
-async function heldBack() {
-  const day = state.plan.today;
-  try {
-    if (state.held?.day !== day) state.held = { day, cost: sum((await api('GET', 'next-in-line')).buying, 'holdCost') };
-    const line = $('#held');
-    if (line) line.innerHTML = `<b>Why this keeps happening:</b> ${usd(state.held.cost)} of goods is on order, across all items, that no supplier has shipped yet and nothing needs before Feb 1. <a href="#next">See how much of each item</a>`;
-  } catch { /* the plain link stays */ }
+function called(p) {
+  const order = d => (d.status === 'gone' ? 'z' : '') + d.actBy, list = [...p.decided].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
+  const waiting = list.filter(d => d.status !== 'gone'), shown = state.sheetAll ? list : list.slice(0, 8);
+  $('#called').innerHTML = `<h2 class="safeText">Pull sheet${list.length ? `: ${s(waiting.length, 'lot')} to move` : ''}</h2>
+    ${list.length ? `<div class="go1"><span class="soft num">${list.length - waiting.length ? `${list.length - waiting.length} gone. ` : ''}${back(p.totals.decidedCash)} if they say yes.</span><button type="button" data-act="print">Print for the floor</button>${list.length > 1 ? `<button type="button" data-act="undo" data-ids="${esc(list.map(d => d.id).join(','))}">Undo all ${list.length}</button>` : ''}</div>
+      <ul class="calledlist">${shown.map(d => `<li class="${esc(d.status)}"><label class="tick"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)}, ${esc(d.name)}, has left"></label><div><b>${esc(d.name)}</b> <span class="soft">lot ${esc(d.lotNumber)}</span><br>${esc(d.summary)}${d.late ? '<br><span class="late">Should have left already. Is it gone?</span>' : ''}</div><span class="num ${kind(d.cash)}">${back(Number(d.cash))}</span>
+        <span class="do"><button type="button" data-act="sco" data-lot="${esc(d.lot)}" aria-label="See lot ${esc(d.lotNumber)} in SCO">SCO</button><button type="button" data-act="undo" data-ids="${esc(d.id)}" aria-label="Undo lot ${esc(d.lotNumber)}">Undo</button></span></li>`).join('')}</ul>
+      ${list.length > 8 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}`
+    : '<p class="soft">Nothing approved yet. Approve a lot and it lands here with the day it must leave. Tick it off when it has left.</p>'}`;
+}
+
+function prices(p) {
+  const sig = JSON.stringify(p.channels);
+  if (state.pricesFor === sig && $('#prices form')) return;
+  state.pricesFor = sig;
+  const by = uid => p.channels.find(c => c.uid === uid);
+  const field = (c, key, label, step, max) => `<label>${label}<input type="number" min="0" step="${step}" ${max ? `max="${max}"` : ''} value="${c[key] ?? ''}" placeholder="${key === 'weeklyLimit' ? 'no limit' : '0'}" data-price="${esc(c.uid)}.${key}"></label>`;
+  const set = (uid, fields, off) => `<fieldset><legend>${esc(by(uid).name)}</legend>${off ? `<label>Use it<input type="checkbox" data-switch="${uid}" ${by(uid).active ? 'checked' : ''}></label>` : ''}${fields.map(f => field(by(uid), ...f)).join('')}<p class="soft">${esc(by(uid).note)}</p></fieldset>`;
+  const buyer = [['payPercent', 'Pays, % of our cost', 1, 200], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Units of an item a week', 1]];
+  $('#prices').innerHTML = `<h2><span class="tag">Assumptions</span> Your prices</h2>
+    <p class="soft">Not CrunchCo data: the files have no grocer, staff shop or food bank. Every dollar on this page comes from these numbers and from what each unit cost us on the purchase orders. Put in what your buyers really offer, and the days above move.</p>
+    <form data-form="prices">${set('outlet', [...buyer, ['bookDays', 'Notice they need, working days', 1, 5], ['minUnits', 'No trip under, units', 1]])}
+      ${set('foodbank', [['minDaysLeft', 'Needs days left', 1, 20], ['bookDays', 'Call ahead, working days', 1, 5], ['costEach', 'Costs us, $ a unit', 0.01]])}
+      ${set('bin', [['costEach', 'Costs us, $ a unit', 0.01]])}
+      ${set('staff', buyer, true)}
+      ${set('basket', [['payPercent', 'Sells at, % of list price', 1, 200], ['costEach', 'Wrap and packing, $', 0.01], ['minDaysLeft', 'Needs days left', 1, 20], ['weeklyLimit', 'Of one kind a week', 1]], true)}
+      <div class="end"><button class="main">Plan again</button><button type="button" data-act="resetprices">Start values</button></div>
+    </form>`;
 }
 
 function printSheet() {
   const rows = {};
   for (const d of state.plan.decided) {
     if (d.status !== 'approved') continue;
-    for (const l of d.split) (rows[l.channel] ||= []).push({ ...l, name: d.name, lot: d.lotNumber });
+    for (const l of d.split) (rows[doorName(l)] ||= []).push({ ...l, name: d.name, lot: d.lotNumber });
   }
   const line = r => `<tr><td><span class="box"></span></td><td>${nice(r.by)}</td><td>${esc(r.lot)}</td><td>${esc(r.name)}</td><td class="r">${n(r.units)}</td></tr>`;
-  $('#print').innerHTML = `<h1>Pull sheet, ${nice(state.plan.today)}</h1>` + Object.entries(rows).map(([uid, list]) => `<h2>${esc(channel(uid).name)}</h2>
+  $('#print').innerHTML = `<h1>Pull sheet, ${nice(state.plan.today)}</h1>` + Object.entries(rows).map(([name, list]) => `<h2>${esc(name)}</h2>
     <table><thead><tr><th></th><th>Leave by</th><th>Lot</th><th>Item</th><th class="r">Units</th></tr></thead><tbody>${list.sort((a, b) => (a.by < b.by ? -1 : 1)).map(line).join('')}</tbody></table>`).join('');
   window.print();
 }
 
-/* ---------- Next in line ---------- */
+function renderLastCall() {
+  const p = state.plan;
+  if (!$('#stairs')) {
+    $('#main').innerHTML = `<div class="work"><div class="left"><section class="claim" id="say"></section><section id="stairs" aria-label="The days ahead and the money that goes each night"></section></div>
+        <aside id="day" aria-label="Lots of the chosen day"></aside></div>
+      <section class="block" id="called"></section><section class="block" id="prices"></section><section class="block" id="facts"></section>`;
+    state.pricesFor = '';
+  }
+  const days = [...new Set([...p.lots.map(l => l.actBy), ...p.decided.map(d => d.actBy).filter(d => d >= p.today)])].sort();
+  if (!days.includes(state.sel)) state.sel = days.find(d => openOn(p, d).length) || days[0] || null;
+  say(p); stairs(p); dayPanel(p); called(p); prices(p);
+}
+
+/* ---------- Next in line: the days before a lot lands on the stairs ---------- */
 function shipments(orders) {
   const all = new Map();
   for (const o of orders) {
@@ -212,98 +346,95 @@ function ahead(lots) {
     e.cost += l.cost;
     items.set(l.item, e);
   }
-  return [...items.values()].sort((a, b) => b.cost - a.cost).map(e => `<tr><td><b>${esc(e.name)}</b></td><td class="r">${n(e.units)}</td><td class="r">${usd(e.cost)}</td><td>${nice(e.first)}</td></tr>`).join('');
+  const all = [...items.values()].sort((a, b) => b.cost - a.cost);
+  return all.map(e => `<tr><td><b>${esc(e.name)}</b></td><td class="r">${n(e.units)}</td><td class="r">${usd(e.cost)}</td><td>${nice(e.first)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * e.cost / all[0].cost).toFixed(1)}%"></i></td></tr>`).join('');
 }
 
 async function renderNext() {
-  const d = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost');
+  const d = state.line = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost'), most = Math.max(1, ...d.lots.map(l => l.units)), top = Math.max(1, ...d.buying.map(b => b.holdCost));
   const orders = l => {
-    const list = shipments(l.orders), count = new Set(l.orders.map(o => o.order)).size;
-    if (!count) return '<span class="soft">None: an older lot covers the orders.</span>';
-    return `<details><summary>${s(count, 'store order')}, the oldest due ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more lines</li>` : ''}</ul></details>`;
+    const list = shipments(l.orders), cnt = new Set(l.orders.map(o => o.order)).size;
+    if (!cnt) return '<span class="soft">No open store order can take it: an older lot covers them.</span>';
+    return `<details><summary>${s(cnt, 'store order')} to pack now, the oldest due ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more lines</li>` : ''}</ul></details>`;
   };
   $('#main').innerHTML = `
-    <section class="hero"><div><h1>${s(sum(d.lots, 'units'), 'more unit')} get too old for stores in the next 7 days.</h1>
-      <p>Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now. The rest joins the Last Call list, because we hold far more than stores have ordered.</p></div>
-      <div class="facts"><div class="fact hot"><b class="num">${usd(hold)}</b><span>of goods are on purchase orders that no supplier has shipped yet and that nothing needs before Feb 1. Holding those back is the cheapest fix on this page.</span></div></div></section>
-    <section class="card"><header><div><h2>Which lots, and who could still take them</h2><p>Store orders packed in order of ship day, oldest stock first.</p></div></header>
-      <div class="scroll"><table><thead><tr><th>Item</th><th>Last day to ship</th><th class="r">Units</th><th class="r">Orders can take</th><th class="r">Left over</th><th>Orders to pack now</th></tr></thead><tbody>
-      ${d.lots.map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="soft small">lot ${esc(l.lotNumber)}, expires ${nice(l.expires)}</span></td><td>${l.lastShipDay === d.today ? '<span class="late">Today</span>' : nice(l.lastShipDay)}</td><td class="r">${n(l.units)}</td><td class="r"><b>${n(l.taken)}</b></td><td class="r">${n(l.leftOver)}</td><td>${orders(l)}</td></tr>`).join('') || '<tr><td colspan="6" class="soft">No lot crosses the line this week.</td></tr>'}</tbody></table></div></section>
-    ${d.sellAhead.units ? `<section class="card"><header><div><h2>Sell ahead: ${n(d.sellAhead.units)} units will get too old before anything uses them</h2><p>They cost us ${usd(d.sellAhead.cost)}. They still ship to stores today, but no open order and no demand plan to ${nice(d.until)} needs them in time. Buyers pay more for longer dates, so offer them now.</p></div></header>
-      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th>First lot: last day for stores</th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
-    <section class="card"><header><div><h2>Stop buying what we already have</h2>
-      <p>Needed is every open store order plus the whole demand plan to ${nice(d.until)}. Adding both overstates the need on purpose. Stock counts only for the days it can still ship to a store. Goods on the road count in full.</p></div></header>
-      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Good stock</th><th class="r">On the road</th><th class="r">Needed</th><th class="r">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th></tr></thead><tbody>
-      ${d.buying.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="r">${n(b.stock)}</td><td class="r">${n(b.inTransit)}</td><td class="r">${n(b.need)}</td><td class="r">${n(b.onOrder)}</td><td class="r"><b>${n(b.canHold)}</b></td><td class="r">${usd(b.holdCost)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Total</td>${['stock', 'inTransit', 'need', 'onOrder', 'canHold'].map(k => `<td class="r">${n(sum(d.buying, k))}</td>`).join('')}<td class="r">${usd(hold)}</td></tr></tfoot></table></div></section>
-    ${d.short.length ? `<section class="card"><header><div><h2>Baskets that wait for a part</h2><p>Each one that ships takes ageing stock with it. These are the trucks to call about.</p></div></header><div class="scroll"><table><thead><tr><th>Basket</th><th class="r">Waiting</th><th>Part that ran out</th><th>On the road</th></tr></thead><tbody>
-      ${d.short.map(x => `<tr><td><b>${esc(x.product)}</b></td><td class="r">${n(x.baskets)}</td><td>${Object.entries(x.missing).map(([i, u]) => `${esc(i)}, ${n(u)} needed`).join('; ')}</td><td>${x.trucks.slice(0, 3).map(k => `${n(k.units)} from ${esc(k.supplier)}, ${k.late ? `<span class="late">promised ${nice(k.promised)}, late</span>` : `promised ${nice(k.promised)}`}`).join('<br>') || 'Nothing on the road'}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+    <section class="say"><div class="claim"><p class="eyebrow">The next 7 days, before a lot lands on the Last call list</p>
+      <h1><span class="big num">${n(sum(d.lots, 'units'))}</span><span class="l2">more units get too old for stores</span><span class="l3">Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now.</span></h1></div>
+      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. Holding those back is the cheapest fix on this page.</li>
+        <li>The rest joins the Last call list, because we hold far more than stores have ordered. Store orders are packed in order of ship day, oldest stock first.</li></ul></section>
+    <section class="stairsish" aria-label="Lots by their last day to ship to a store">
+      <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins Last call the next day</span></p>
+      ${d.lots.map(l => `<div class="row"><div class="band has${l.lastShipDay === d.today ? ' today' : ''}"><span class="when"><b>${nice(l.lastShipDay)}</b><small>${l.lastShipDay === d.today ? 'last day: today' : 'last day to ship'}</small></span>
+        <span class="bar"><i class="c" style="width:${(100 * l.taken / most).toFixed(2)}%"></i><i class="o" style="width:${(100 * l.leftOver / most).toFixed(2)}%"></i></span><span class="drop num plain">${n(l.leftOver)}<small>left over</small></span></div>
+        <div class="under"><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}, expires ${nice(l.expires)}. Orders can take <b class="num">${n(l.taken)}</b>.</span> ${orders(l)}</div></div>`).join('') || '<p class="soft">No lot crosses the line this week.</p>'}
+    </section>
+    ${d.sellAhead.units ? `<section class="block"><h2>Sell ahead</h2>
+      <p><b class="num huge">${n(d.sellAhead.units)} units</b> still ship to stores today, but no open order and no demand plan to ${nice(d.until)} uses them before they get too old. They cost us ${usd(d.sellAhead.cost)}. Offer them now: buyers pay more for longer dates.</p>
+      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th>First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
+    <section class="block" id="hold"><h2>Stop buying what we already have</h2>
+      <p class="soft">Needed is every open store order plus the whole demand plan to ${nice(d.until)}. Adding both overstates the need on purpose. Stock counts only for the days it can still ship to a store. Goods on the road count in full.</p>
+      <div class="scroll"><table><thead><tr><th>Item</th><th class="r wide">Good stock</th><th class="r wide">On the road</th><th class="r wide">Needed</th><th class="r wide">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>
+      ${d.buying.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="r wide">${n(b.stock)}</td><td class="r wide">${n(b.inTransit)}</td><td class="r wide">${n(b.need)}</td><td class="r wide">${n(b.onOrder)}</td><td class="r"><b>${n(b.canHold)}</b></td><td class="r">${usd(b.holdCost)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * b.holdCost / top).toFixed(1)}%"></i></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td>${['stock', 'inTransit', 'need', 'onOrder'].map(k => `<td class="r wide">${n(sum(d.buying, k))}</td>`).join('')}<td class="r">${n(sum(d.buying, 'canHold'))}</td><td class="r">${usd(hold)}</td><td class="barcol"></td></tr></tfoot></table></div></section>
+    ${d.short.length ? `<section class="block"><h2>Baskets that wait for a part</h2><p class="soft">Each one that ships takes ageing stock with it. These are the trucks to call about.</p>
+      <ul class="calledlist parts2">${d.short.map(x => `<li><div><b>${esc(x.product)}</b><br><span class="soft">${Object.entries(x.missing).map(([i, u]) => `${esc(i)}, ${n(u)} needed`).join('; ')}</span><br>${x.trucks.slice(0, 3).map(k => `${n(k.units)} from ${esc(k.supplier)}, promised ${nice(k.promised)}${k.late ? ' <span class="late">late</span>' : ''}`).join('<br>') || 'Nothing on the road.'}</div><span class="num">${n(x.baskets)} waiting</span></li>`).join('')}</ul></section>` : ''}`;
 }
 
 /* ---------- Warehouse ---------- */
 function bars(rows, { max, show }) {
-  const bar = (v, kind) => `<div class="track"><i class="fill ${kind}" style="width:calc((100% - 4.8em) * ${(v / max).toFixed(3)})"></i><span class="num small">${show(v)}</span></div>`;
-  return `<div class="bars">${rows.map(r => `<div class="row" data-tip="${esc(r.tip)}"><span>${esc(r.label)}</span><div class="pair">${bar(r.value, '')}${r.second === undefined ? '' : bar(r.second, 'two')}</div></div>`).join('')}</div>`;
+  const bar = (v, two) => `<div class="track"><i class="${two ? 'two' : ''}" style="width:calc((100% - 5em) * ${(v / max).toFixed(3)})"></i><span class="num">${show(v)}</span></div>`;
+  return `<div class="bars">${rows.map(r => `<div class="brow" title="${esc(r.tip)}"><span>${esc(r.label)}</span><div>${bar(r.value)}${r.second === undefined ? '' : bar(r.second, true)}</div></div>`).join('')}</div>`;
 }
 
-const plot = { W: 900, H: 300, L: 48, R: 14, T: 14, B: 34, low: 30 };
-const plotX = (i, count) => plot.L + (plot.W - plot.L - plot.R) * i / Math.max(1, count - 1);
-const plotY = v => plot.T + (plot.H - plot.T - plot.B) * (100 - Math.max(plot.low, v)) / (100 - plot.low);
-let humidity = [];
-
-function humidityChart(points) {
+function hours(points, spell) {
   if (!points.length) return '<p class="soft">No readings for these days.</p>';
-  const { W, H, L, R, low } = plot, x = i => plotX(i, points.length), y = plotY;
-  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.humidity).toFixed(1)}`).join('');
-  const days = points.map((p, i) => [p, i]).filter(([p, i]) => p.observedAt.slice(11, 13) === '00' && i < points.length - 12);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hourly humidity with the damp line at 85 percent" data-chart="humidity">
-    ${[40, 60, 80, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 5}" text-anchor="end">${v}%</text>`).join('')}
-    ${days.map(([p, i], k) => `<text class="d${k % 2}" x="${x(i)}" y="${H - 8}">${nice(p.observedAt)}</text>`).join('')}
-    <path d="${line}L${x(points.length - 1)} ${y(low)}L${x(0)} ${y(low)}Z" fill="var(--outlet)" opacity=".1"/>
-    <line x1="${L}" x2="${W - R}" y1="${y(85)}" y2="${y(85)}" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - R}" y="${y(85) - 6}" text-anchor="end">damp from 85%</text>
-    <path d="${line}" fill="none" stroke="var(--outlet)" stroke-width="2" stroke-linejoin="round"/><circle r="5" fill="var(--outlet)" stroke="var(--card)" stroke-width="2" display="none"/></svg>`;
+  const days = [...new Set(points.map(p => p.observedAt.slice(0, 10)))];
+  return `<div class="hours" role="img" aria-label="Hourly humidity for ${days.length} days. ${spell ? esc(spell.description) : 'No damp spell.'}">
+      <span class="line" style="bottom:${((85 - 30) / 70 * 100).toFixed(1)}%"><em>damp from 85%</em></span>
+      ${points.map(p => `<i class="${p.humidity >= 85 ? 'damp' : ''}" style="height:${(Math.max(2, p.humidity - 30) / 70 * 100).toFixed(1)}%" title="${nice(p.observedAt)} ${p.observedAt.slice(11, 16)}: ${Math.round(p.humidity)}%"></i>`).join('')}</div>
+    <div class="hdays" aria-hidden="true">${days.map(d => `<span>${nice(d)}</span>`).join('')}</div>`;
 }
 
 async function renderWarehouse() {
   const w = await api('GET', 'warehouse');
-  humidity = w.humidity;
   const asked = Object.fromEntries(w.asRequestedBySupplier.map(r => [r.label, r])), down = (a, b) => b.value - a.value;
   const suppliers = w.onTimeBySupplier.map(r => ({ label: r.label, value: pct(r), second: pct(asked[r.label]), tip: `${r.label}: of ${r.whole} deliveries, ${r.part} by the promised day, ${asked[r.label].part} by the date on our order` })).sort((a, b) => a.value - b.value);
   const revenue = w.revenueByBasket.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${usd(r.value, true)}` })).sort(down);
   const old = w.tooOldByItem.map(r => ({ label: r.label, value: pct(r), tip: `${r.label}: ${n(r.part)} of ${n(r.whole)} units` })).sort(down);
   const stores = w.lateByStore.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${s(r.value, 'late order')}` })).sort(down);
-  const spell = w.spells[0], card = (size, title, text, body) => `<section class="card ${size}"><header><div><h2>${title}</h2><p>${text}</p></div></header><div class="body">${body}</div></section>`;
-  const alert = spell ? `<p class="note"><b>Damp air ${spell.startsAt.slice(0, 10) <= w.today ? 'now' : 'from ' + nice(spell.startsAt) + ' ' + spell.startsAt.slice(11, 16)}:</b> ${s(spell.hours, 'hour')} in a row at 85% or more, peak ${Math.round(spell.peakHumidity)}%. Keep the dock doors shut and cover the cookies: ${s(w.cookieLots.lots, 'lot')}, ${s(w.cookieLots.units, 'unit')}. ${spell.issue ? `SCO issue ${esc(spell.issueStatus)}.` : ''}</p>`
-    : `<p class="note">${w.humidity.length ? 'No damp spell in the next seven days.' : 'No weather readings for these days yet. SCO asks the weather source every minute until it answers.'}</p>`;
+  const spell = w.spells[0], part = (title, text, body, cls = '') => `<section class="part ${cls}"><h2>${title}</h2><p class="soft">${text}</p>${body}</section>`;
+  const alert = spell ? `<p class="alert"><b class="hot">Damp air ${spell.startsAt.slice(0, 10) <= w.today ? 'now' : 'from ' + nice(spell.startsAt) + ' ' + spell.startsAt.slice(11, 16)}:</b> ${s(spell.hours, 'hour')} in a row at 85% or more, peak ${Math.round(spell.peakHumidity)}%. Keep the dock doors shut and cover the cookies: ${s(w.cookieLots.lots, 'lot')}, ${s(w.cookieLots.units, 'unit')}. ${spell.issue ? `SCO issue ${esc(spell.issueStatus)}.` : ''}</p>`
+    : `<p class="alert">${w.humidity.length ? 'No damp spell in the next seven days.' : 'No weather readings for these days yet.'}</p>`;
   $('#main').innerHTML = `
-    <section class="hero"><div><h1>${pct(w.tooOld).toFixed(1)}% of our stock can no longer ship to a store.</h1>
-      <p>The numbers here are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</p></div>
-      <div class="facts"><div class="fact"><b class="num">${n(w.lateOrders.value)}</b><span>store orders are late: not fully shipped, and the ship day we promised has passed.</span></div>
-        <div class="fact"><b class="num">${pct(w.onTime).toFixed(1)}%</b><span>of supplier deliveries came by the day the supplier promised.</span></div>
-        <div class="fact"><b class="num">${usd(w.revenue.value)}</b><span>of store orders placed since Nov 20.</span></div></div></section>
-    ${alert}
-    <div class="grid">
-      <div class="stack w6">${card('', 'Which suppliers deliver late', 'Share of deliveries that were on time, worst first.', `<div class="legend"><span style="--c:var(--outlet)"><i class="dot"></i>By the day the supplier promised</span><span style="--c:var(--staff)"><i class="dot"></i>By the date on our purchase order</span></div>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
-        <p class="small soft" style="margin-top:12px">On the road and past the promised day: ${w.overdue.map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'none'}.</p>`)}
-      ${card('', 'Late orders by store', 'Who to call first.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v) }))}
-      ${card('', 'Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v) }))}</div>
-      <div class="stack w6">${card('', 'Humidity outside the warehouse', 'Twelve damp hours in a row open one SCO issue.', humidityChart(w.humidity))}
-      ${card('', 'Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<form class="ask" data-form="nextlot">
+    <section class="say"><div class="claim"><p class="eyebrow">The warehouse on ${nice(w.today)}</p>
+      <h1><span class="big num">${pct(w.tooOld).toFixed(1)}%</span><span class="l2">of our stock can no longer ship to a store</span><span class="l3">${n(w.tooOld.part)} of ${n(w.tooOld.whole)} units are past their date or under 21 days.</span></h1></div>
+      <ul class="facts"><li><b class="num huge">${n(w.lateOrders.value)}</b> store orders are late: not fully shipped, and the ship day we promised has passed.</li>
+        <li><b class="num huge">${pct(w.onTime).toFixed(1)}%</b> of supplier deliveries came by the day the supplier promised (${pct(w.asRequested).toFixed(1)}% by the date on our order).</li>
+        <li><b class="num huge">${usd(w.revenue.value)}</b> of store orders placed since Nov 20.</li>
+        <li class="soft">These numbers are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</li></ul></section>
+    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The same days carry a "damp air" mark on the Last call stairs.</p>
+      ${hours(w.humidity, spell)}${alert}</section>
+    <div class="parts">
+      ${part('Which suppliers deliver late', 'Share of deliveries on time, worst first.', `<p class="legend"><span><i class="k o"></i>by the day the supplier promised</span><span><i class="k c"></i>by the date on our purchase order</span></p>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
+        <p class="soft">On the road and past the promised day: ${w.overdue.map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'none'}.</p>`)}
+      ${part('Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<form class="ask" data-form="nextlot">
         <label>Item<select name="item">${w.items.map(i => `<option value="${esc(i.uid)}"${i.uid === 'PART007' ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
-        <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer"></div>`)}
-      ${card('', 'Too old for stores, by item', 'Share of units expired or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%' }))}</div>
+        <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer" aria-live="polite"></div>`)}
+      ${part('Late orders by store', 'How many orders wait at each store.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v) }))}
+      ${part('Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v) }))}
+      ${part('Too old for stores, by item', 'Share of units past their date or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%' }), 'full')}
     </div>`;
   await nextLot('PART007', '');
 }
 
 async function nextLot(item, qty) {
-  const a = await api('GET', `next-lot/${encodeURIComponent(item)}${qty ? `?qty=${encodeURIComponent(qty)}` : ''}`);
-  $('#answer').innerHTML = `${a.lot ? `<b class="big">Lot ${esc(a.lot.lotNumber)}</b><p>${esc(a.name)}: ${s(a.lot.units, 'unit')}, expires ${nice(a.lot.expires)}, ${a.lot.daysLeft} days left.</p>` : `<b class="big">${esc(a.message)}</b><p>${esc(a.name)}</p>`}
+  let a;
+  try { a = await api('GET', `next-lot/${encodeURIComponent(item)}${qty ? `?qty=${encodeURIComponent(qty)}` : ''}`); } catch (e) { $('#answer').innerHTML = `<p class="soft">${esc(e.message)}</p>`; return; }
+  $('#answer').innerHTML = `${a.lot ? `<b class="pick">Lot ${esc(a.lot.lotNumber)}</b><p>${esc(a.name)}: ${s(a.lot.units, 'unit')}, expires ${nice(a.lot.expires)}, ${a.lot.daysLeft} days left.</p>` : `<b class="pick">${esc(a.message)}</b><p>${esc(a.name)}</p>`}
     ${a.pick?.length ? `<p>Take ${a.pick.map(p => `<b>${n(p.take)}</b> from ${esc(p.lotNumber)}`).join(', then ')}.${a.shortBy ? ` <span class="over">${s(a.shortBy, 'unit')} short.</span>` : ''}</p>` : ''}
     ${a.skipped.length ? `<p class="soft">Skipped: ${a.skipped.map(k => `${esc(k.lotNumber)} (${esc(k.why)}, ${nice(k.expires)})`).join(', ')}.</p>` : ''}`;
 }
 
-/* ---------- What SCO holds ---------- */
 async function showSco(lot) {
   const d = await api('GET', `lots/${encodeURIComponent(lot)}/sco`), box = $('#dialog');
   const list = o => `<dl>${Object.entries(o).filter(([, v]) => v !== '' && v !== null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
@@ -316,48 +447,114 @@ async function showSco(lot) {
 
 /* ---------- Wiring ---------- */
 async function load() {
-  const tab = location.hash.slice(1);
+  const tab = location.hash.slice(1), was = state.tab;
   state.tab = ['next', 'warehouse'].includes(tab) ? tab : 'lastcall';
-  document.querySelectorAll('nav a').forEach(a => (a.hash.slice(1) === state.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  document.querySelectorAll('nav a').forEach(a => (a.dataset.tab === state.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   try {
     state.plan = await api('GET', 'plan');
-    $('#day').textContent = nice(state.plan.today);
-    if (state.tab === 'lastcall') renderLastCall();
+    const p = state.plan, w = p.totals.wait;
+    $('#today').textContent = nice(p.today);
+    $('#fwd').textContent = `Go to ${nice(w.until)}`;
+    $('#fwd').hidden = state.tab !== 'lastcall';
+    $('#restart').hidden = p.today === SNAPSHOT && !p.decided.length;
+    if (p.today === SNAPSHOT) state.gone = [];
+    sessionStorage.gone = JSON.stringify(state.gone);
+    if (state.tab !== was || state.tab !== 'lastcall') $('#main').innerHTML = '';
+    if (state.tab === 'lastcall') { renderLastCall(); background(p.today); }
     else if (state.tab === 'next') await renderNext();
     else await renderWarehouse();
   } catch (e) {
-    $('#main').innerHTML = `<p class="note">${esc(e.message)}</p>`;
+    $('#main').innerHTML = `<p class="alert">${esc(e.message)}</p>`;
   }
+}
+
+/* The two things the first page borrows from the others. They load after it, so the list never waits for them. */
+async function background(day) {
+  if (state.extra === day) return;
+  state.extra = day;
+  try {
+    const [line, wh] = await Promise.all([api('GET', 'next-in-line'), api('GET', 'warehouse')]);
+    if (state.plan.today !== day) return;
+    state.held = sum(line.buying, 'holdCost');
+    state.wh = wh;
+    if (state.tab === 'lastcall') { say(state.plan); stairs(state.plan); }
+  } catch { state.extra = null; }
 }
 
 async function run(work) {
   if (state.busy) return;
   state.busy = true;
-  document.body.style.cursor = 'progress';
-  try { await work(); } catch (e) { toast(e.message, { bad: true }); } finally { state.busy = false; document.body.style.cursor = ''; }
+  try { await work(); } catch (e) { toast(e.message, { bad: true }); } finally { state.busy = false; }
+}
+
+/* The approved rows leave towards the stairs before the plan comes back, so the eye follows them into the blue column. */
+async function leave(ids) {
+  if (calm.matches) return;
+  const rows = ids.map(id => $(`[data-row="${id}"]`)).filter(Boolean).slice(0, 24);
+  await Promise.all(rows.map((el, i) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${narrow.matches ? '-60px' : '-120px'})` }], { duration: 240, delay: Math.min(i * 25, 300), easing: 'ease-in', fill: 'forwards' }).finished));
 }
 
 async function approve(body, text) {
-  const done = await api('POST', 'decisions', body);
-  state.editing = null;
+  const [done] = await Promise.all([api('POST', 'decisions', body), leave(body.lots || [body.lot])]);
+  state.editing = state.open = null;
   await load();
   toast(text(done), { undo: done.map(d => d.decision) });
+  ($('#day [data-act=approve]') || $('#day [data-act=copy]') || $('#stairs .band.sel') || $('#toast button'))?.focus({ preventScroll: true });
 }
 
 function edit(uid) {
-  const lot = state.plan.lots.find(l => l.lot === uid), y = scrollY;
+  state.open = uid;
+  const lot = state.plan.lots.find(l => l.lot === uid);
   state.editing = state.editing === uid ? null : uid;
   state.split = {};
   for (const l of lot.lines) state.split[l.channel] = (state.split[l.channel] || 0) + l.units;
-  renderLastCall();
-  scrollTo(0, y);
-  $('.edit input')?.focus({ preventScroll: true });
+  dayPanel(state.plan);
+  ($('.edit input') || $(`[data-act=edit][data-lot="${uid}"]`))?.focus({ preventScroll: true });
 }
 
+const many = d => `${s(d.length, 'lot')} approved, ${back(Math.round(sum(d, 'cash') * 100) / 100)}. ${s(d.length, 'SCO issue')} closed.`;
 const acts = {
-  approve: b => run(() => approve({ lots: [b.dataset.lot] }, d => `Approved. ${d[0].summary}.${d[0].issue ? ' SCO issue closed.' : ''}`)),
-  approveall: b => run(() => approve({ lots: groupsOf(state.plan).find(g => g[0] === b.dataset.group)[1].map(l => l.lot) },
-    d => `${s(d.length, 'lot')} approved, ${back(sum(d, 'cash'))}. ${s(d.filter(x => x.issue).length, 'SCO issue')} closed.`)),
+  open: b => { const uid = b.dataset.lot; state.open = state.open === uid ? null : uid; state.editing = null; dayPanel(state.plan); $(`[data-act=open][data-lot="${uid}"]`)?.focus({ preventScroll: true }); },
+  group: b => { const key = b.dataset.group; state.groups[key] = b.getAttribute('aria-expanded') !== 'true'; state.open = state.editing = null; dayPanel(state.plan); $(`[data-act=group][data-group="${key}"]`)?.focus({ preventScroll: true }); },
+  approvegroup: b => run(() => approve({ lots: openOn(state.plan, state.sel).filter(GROUPS.find(g => g[0] === b.dataset.group)[2]).map(l => l.lot) }, many)),
+  askfood: () => {
+    state.sel = state.plan.lots.find(l => l.askFirst).actBy;
+    Object.assign(state, { open: null, editing: null, showLots: true, groups: { ...state.groups, go: false, ask: true } });
+    stairs(state.plan);
+    dayPanel(state.plan);
+    const head = $('[data-act=group][data-group=ask]');
+    head.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
+    head.focus({ preventScroll: true });
+  },
+  gone: b => run(async () => { await api('POST', 'decisions/gone', { decision: b.dataset.id, gone: b.checked }); await load(); $(`[data-act=gone][data-id="${b.dataset.id}"]`)?.focus({ preventScroll: true }); }),
+  sco: b => run(() => showSco(b.dataset.lot)),
+  closedialog: () => $('#dialog').close(),
+  print: () => printSheet(),
+  sheet: () => { state.sheetAll = !state.sheetAll; called(state.plan); $('[data-act=sheet]')?.focus({ preventScroll: true }); },
+  copy: async b => {
+    const m = state.plan.messages[b.dataset.i];
+    try { await navigator.clipboard.writeText(m.text); } catch { // no clipboard outside localhost and https
+      const box = Object.assign(document.createElement('textarea'), { value: m.text });
+      document.body.append(box);
+      box.select();
+      document.execCommand('copy');
+      box.remove();
+    }
+    toast(`Copied: ${m.title}, ${s(m.lots, 'lot')}, ${s(m.units, 'unit')}.`);
+  },
+  lots: () => { state.showLots = !state.showLots; dayPanel(state.plan); $('#day [data-act=lots]')?.focus({ preventScroll: true }); },
+  pick: b => {
+    state.sel = b.dataset.day;
+    state.open = state.editing = null;
+    state.showLots = false;
+    stairs(state.plan);
+    dayPanel(state.plan);
+    $(`#stairs .band[data-day="${state.sel}"]`)?.focus({ preventScroll: true });
+    if (narrow.matches) $('#day').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+  },
+  approve: b => run(() => approve({ lots: [b.dataset.lot] }, d => `Approved. ${d[0].summary}. SCO issue closed.`)),
+  approveall: b => run(() => approve({ lots: state.plan.lots.filter(l => l.actBy === b.dataset.day).map(l => l.lot) }, many)),
+  approvedue: () => run(() => approve({ lots: state.plan.lots.filter(l => l.actBy < state.plan.totals.wait.until).map(l => l.lot) }, many)),
   undo: b => run(async () => {
     const ids = b.dataset.ids.split(',');
     await api('POST', 'decisions/undo', { decisions: ids });
@@ -365,16 +562,7 @@ const acts = {
     toast(ids.length > 1 ? `${ids.length} decisions undone. Their SCO issues are open again.` : 'Undone. The SCO issue is open again.');
   }),
   edit: b => edit(b.dataset.lot),
-  fold: b => {
-    const key = b.dataset.group, close = b.dataset.open === 'true', y = scrollY;
-    state[close ? 'folded' : 'unfolded'].add(key);
-    state[close ? 'unfolded' : 'folded'].delete(key);
-    if (close) state.editing = null;
-    renderLastCall();
-    scrollTo(0, y);
-    $(`[data-act=fold][data-group="${key}"]`)?.focus({ preventScroll: true });
-  },
-  canceledit: () => { state.editing = null; renderLastCall(); },
+  canceledit: () => { const uid = state.editing; state.editing = null; dayPanel(state.plan); $(`[data-act=edit][data-lot="${uid}"]`)?.focus({ preventScroll: true }); },
   allhere: b => {
     state.split = { [b.dataset.channel]: state.plan.lots.find(l => l.lot === state.editing).units };
     document.querySelectorAll('[data-put]').forEach(i => { i.value = state.split[i.dataset.put] || 0; });
@@ -382,30 +570,28 @@ const acts = {
   },
   savesplit: b => run(() => approve({ lot: b.dataset.lot, split: Object.fromEntries(Object.entries(state.split).filter(([, u]) => Number(u) > 0).map(([c, u]) => [c, Number(u)])) },
     d => `Your split is saved. ${d[0].summary}. SCO issue closed.`)),
-  gone: b => run(async () => { await api('POST', 'decisions/gone', { decision: b.dataset.id, gone: b.checked }); await load(); }),
-  sco: b => run(() => showSco(b.dataset.lot)),
-  closedialog: () => $('#dialog').close(),
-  print: () => printSheet(),
-  copy: async b => {
-    const m = state.plan.messages[b.dataset.i];
-    try { await navigator.clipboard.writeText(m.text); } catch {  // no clipboard outside localhost and https
-      const box = Object.assign(document.createElement('textarea'), { value: m.text });
-      document.body.append(box); box.select(); document.execCommand('copy'); box.remove();
-    }
-    toast(`Copied: ${m.title.toLowerCase()}, ${s(m.lots, 'lot')}.`);
-  },
-  sheet: () => { const y = scrollY; state.sheetAll = !state.sheetAll; renderLastCall(); scrollTo(0, y); },
+  toprices: () => { $('#prices')?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); },
   resetprices: () => run(async () => { await api('POST', 'channels/reset', {}); await load(); toast('The start values are back.'); }),
-  startover: () => run(async () => { await api('POST', 'reset', {}); state.editing = null; await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
-  goto: b => run(async () => { await api('PUT', 'today', { today: b.dataset.day }); state.editing = null; await load(); scrollTo(0, 0); }),
-  day: b => run(async () => { await api('PUT', 'today', { today: plus(state.plan.today, Number(b.dataset.step)) }); state.editing = null; await load(); })
+  startover: () => run(async () => { await api('POST', 'reset', {}); Object.assign(state, { editing: null, open: null, sel: null, gone: [], groups: {}, loaded: {}, shown: {}, sheetAll: false }); await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
+  forward: () => run(async () => {
+    const p = state.plan, w = p.totals.wait, cash = p.lots.length ? Math.max(0, w.cash) : 0, units = p.lots.length ? Math.max(0, w.units) : 0;
+    await api('PUT', 'today', { today: w.until });
+    state.gone.push({ from: p.today, to: plus(w.until, -1), cash, units });
+    state.editing = state.open = null;
+    state.sel = null;
+    await load();
+    toast(cash > 0 ? `${nice(p.today)} has passed. ${usd(cash)} of the plan is gone${units ? `, and ${n(units)} more units are too late for a normal food bank pickup` : ''}.` : `${nice(p.today)} has passed. Nothing was lost.`, { bad: cash > 0 });
+  })
 };
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
-  if (b && b.type !== 'checkbox') acts[b.dataset.act]?.(b);
+  if (!b || b.type === 'checkbox') return;
+  if (b.tagName === 'A') e.preventDefault();
+  acts[b.dataset.act]?.(b);
 });
 document.addEventListener('change', e => { if (e.target.dataset.act === 'gone') acts.gone(e.target); });
+document.addEventListener('toggle', e => { if (e.target.id === 'why') state.why = e.target.open; }, true);
 document.addEventListener('input', e => {
   if (!e.target.dataset.put) return;
   state.split[e.target.dataset.put] = Number(e.target.value || 0);
@@ -424,30 +610,12 @@ document.addEventListener('submit', e => {
         channels.find(c => c.uid === uid)[key] = i.value === '' ? (key === 'weeklyLimit' ? '' : 0) : Number(i.value);
       });
       await api('PUT', 'channels', { channels });
+      state.sel = null;
       await load();
       toast('Planned again with your prices.');
     });
   }
 });
-
-const tip = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'tip' }));
-document.addEventListener('pointermove', e => {
-  let text = e.target.closest?.('[data-tip]')?.dataset.tip;
-  const chart = e.target.closest?.('[data-chart=humidity]');
-  if (chart && humidity.length) {
-    const r = chart.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * plot.W;
-    const i = Math.min(humidity.length - 1, Math.max(0, Math.round((at - plot.L) / (plot.W - plot.L - plot.R) * (humidity.length - 1)))), p = humidity[i], dot = chart.querySelector('circle');
-    text = `${nice(p.observedAt)} ${p.observedAt.slice(11, 16)}: ${Math.round(p.humidity)}%`;
-    dot.setAttribute('cx', plotX(i, humidity.length));
-    dot.setAttribute('cy', plotY(p.humidity));
-    dot.setAttribute('display', 'inline');
-  }
-  tip.style.display = text ? 'block' : 'none';
-  if (text) {
-    tip.textContent = text;
-    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px';
-    tip.style.top = e.clientY + 16 + 'px';
-  }
-});
+narrow.addEventListener('change', () => { if (state.tab === 'lastcall' && state.plan) { stairs(state.plan); } });
 addEventListener('hashchange', () => { scrollTo(0, 0); load(); });
 load();
