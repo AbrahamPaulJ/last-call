@@ -12,7 +12,7 @@ cd last-call
 docker compose up -d --build --wait
 ```
 
-Then open **http://localhost:52773/lastcall/** (with the slash at the end). No login, no API key, no manual step, no `sudo`.
+Then open **http://localhost:52773/lastcall/** (with the slash at the end). No login, no API key, no manual step.
 
 ![The Last Call page](docs/img/last-call.png)
 
@@ -24,7 +24,7 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 3. **Press "See it in SCO"** on one of them. You see the inventory record, the closed issue with Sam's name, the decision and the
    options SCO stored with the issue.
 4. **Press "Undo".** The same SCO issue opens again and the lot gets its old status back.
-5. **Press "Change"** on the 6,164 butter cookies and give the outlet more than its weekly limit. The money follows as you type.
+5. **Press "Show 13 lots" under "Next week", then "Change"** on the 6,164 butter cookies, and give the outlet more than its weekly limit. The money follows as you type.
 6. **Press "See Monday morning".** What was approved but not ticked off is now overdue, and the list has moved on.
 7. **Open "Next in line".** Lots that cross the 21-day line this week, the store orders that could still take them, and
    $449,985 of goods on order that nothing needs before February.
@@ -52,7 +52,7 @@ and never counts them as money back.
 | 1. Supplier performance | 59.6% of deliveries came by the day the supplier promised. By the date on our own order it is 82.8%. Both are shown per supplier. | Analytics cube on `SC.Data.SupplyShipment`, two Business KPIs | [Suppliers.cls](src/LastCall/Cube/Suppliers.cls), [Setup.cls](src/LastCall/Setup.cls) |
 | 2. Next-expiring lot | `GET /lastcall/api/next-lot/PART007`, with the skipped lots and why | IRIS REST on `SC.Data.ProductInventory` | [NextLot.cls](src/LastCall/NextLot.cls), [openapi.json](web/openapi.json) |
 | 3. Humidity alerts | One SCO issue per damp spell, not one per hour | Business service (HTTP), BPL process, DTL, custom SCO objects, cube, Business KPI that raises the issue | [Weather](src/LastCall/Weather) |
-| 4. Dashboard | The Warehouse page, and an IRIS BI dashboard with the same numbers | Six cubes, seven Business KPIs, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
+| 4. Dashboard | The Warehouse page, and an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
 
 The IRIS BI dashboard is at
 [Last Call/Warehouse](http://localhost:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard).
@@ -100,7 +100,7 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
 The build downloads the CrunchCo files from the contest repository at commit `90f15b9`, checks their checksum, loads them into SCO and builds the
 cubes. The weather container replays real Open-Meteo readings for Harrisburg, recorded on Dec 19, so the app needs no internet once it is built.
 
-The page opens without a login because it is a demo. Set `LASTCALL_LOGIN=1` as a build argument to ask for an IRIS user.
+The page opens without a login because it is a demo. `LASTCALL_LOGIN=1 docker compose up -d --build --wait` makes it ask for an IRIS user.
 
 ## Tests
 

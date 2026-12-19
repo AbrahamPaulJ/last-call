@@ -271,7 +271,8 @@ ClassMethod AllowHttps() As %Status
     quit ##class(Security.SSLConfigs).Create("LastCall", .ssl)
 }
 
-/// The /lastcall web application. It opens without a login, with a role that can do only what the page needs.
+/// The /lastcall web application. It opens without a login, so it gets its own role and not %All: read and write the SC
+/// database, run the cubes and the production. It has no rights to manage the server, its users or its files.
 /// Set LASTCALL_LOGIN=1 to ask for an IRIS user and password instead.
 ClassMethod PublishWeb() As %Status
 {
@@ -280,9 +281,14 @@ ClassMethod PublishWeb() As %Status
     // SCO leaves Analytics switched off for its own web application; the IRIS BI dashboard needs it
     set sco("DeepSeeEnabled") = 1
     if ##class(Security.Applications).Exists("/csp/sc") do ##class(Security.Applications).Modify("/csp/sc", .sco)
+    set resources = "%DB_SC:RW,%DB_SCSECONDARY:RW,%DB_IRISLOCALDATA:RW,%DB_IRISTEMP:RW,%DB_ENSLIB:R,%DB_IRISLIB:R,%DeepSee_Portal:U,%DeepSee_Analyzer:U,%Development:U"
+    if '##class(Security.Roles).Exists("LastCall") {
+        set sc = ##class(Security.Roles).Create("LastCall", "The Last Call page", resources)
+        if $$$ISERR(sc) quit sc
+    }
     set app("NameSpace") = "SC", app("DispatchClass") = "LastCall.API", app("IsNameSpaceDefault") = 0
     set app("AutheEnabled") = $select($system.Util.GetEnviron("LASTCALL_LOGIN") = 1: 32, 1: 64)
-    set app("MatchRoles") = ":%All", app("Description") = "Last Call"
+    set app("MatchRoles") = ":LastCall", app("Description") = "Last Call"
     if ##class(Security.Applications).Exists("/lastcall") quit ##class(Security.Applications).Modify("/lastcall", .app)
     quit ##class(Security.Applications).Create("/lastcall", .app)
 }
