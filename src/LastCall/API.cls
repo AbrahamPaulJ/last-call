@@ -152,7 +152,7 @@ ClassMethod File(path As %String) As %Status
         set %response.Status = "404 Not Found"
         quit ..Answer({"error": "Not found"})
     }
-    set %response.ContentType = type
+    set %response.ContentType = type, %response.NoCharSetConvert = 1  // the bytes of the file, or a font arrives broken
     do %response.SetHeader("Cache-Control", "no-cache")
     set stream = ##class(%Stream.FileBinary).%New()
     set sc = stream.LinkToFile(file)

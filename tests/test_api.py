@@ -1,9 +1,10 @@
 """The shape of the API that the page is built on, and what it says to wrong requests. Wrong requests must change nothing."""
+import os
 import unittest
 import urllib.error
 import urllib.request
 
-from common import URL, call, get
+from common import HERE, URL, call, get
 
 NUMBER = (int, float)
 LINE = {"channel": str, "units": int, "by": str, "week": str, "cash": NUMBER}
@@ -72,10 +73,13 @@ class WrongRequests(unittest.TestCase):
 
     def test_the_page_and_its_files(self):
         base = URL[:-len("/api")]
-        for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/style.css", "text/css"), ("/condensed.woff", "font/woff"), ("/openapi.json", "application/json")):
+        for path, kind in (("/index.html", "text/html"), ("/app.js", "text/javascript"), ("/style.css", "text/css"), ("/condensed.woff", "font/woff"), ("/openapi.json", "application/json")):
             with urllib.request.urlopen(base + path, timeout=30) as reply:
                 self.assertTrue(reply.headers["Content-Type"].startswith(kind), path)
-                self.assertTrue(reply.read(10), path)
+                with open(os.path.join(HERE, "..", "web", path[1:]), "rb") as f:
+                    self.assertEqual(reply.read(), f.read(), path)  # byte for byte
+        with urllib.request.urlopen(base + "/", timeout=30) as reply:
+            self.assertIn(b"app.js", reply.read())
 
     def test_writing_wrong_things_changes_nothing(self):
         before = get("/plan")

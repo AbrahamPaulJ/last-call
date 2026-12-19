@@ -247,7 +247,8 @@ code{font-size:13px;overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
-.calledlist.parts2 li{grid-template-columns:minmax(0,1fr) auto}
+.calledlist.parts2 li{grid-template-columns:minmax(0,1fr);line-height:1.6}
+.parts2 .pick{margin:2px 0 4px;font-size:26px}
 .calledlist .gone{opacity:.6}
 .calledlist .do{margin:0}
 .tick{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer}

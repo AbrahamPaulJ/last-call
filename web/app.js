@@ -350,6 +350,20 @@ function ahead(lots) {
   return all.map(e => `<tr><td><b>${esc(e.name)}</b></td><td class="r">${n(e.units)}</td><td class="r">${usd(e.cost)}</td><td>${nice(e.first)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * e.cost / all[0].cost).toFixed(1)}%"></i></td></tr>`).join('');
 }
 
+/* The short list turned round: one entry per missing part, with everything that waits for it. */
+function missing(short) {
+  const parts = new Map();
+  for (const x of short) {
+    for (const [name, needed] of Object.entries(x.missing)) {
+      const e = parts.get(name) || { name, needed: 0, baskets: [], trucks: x.trucks.filter(k => k.name === name) };
+      e.needed += needed;
+      e.baskets.push(x);
+      parts.set(name, e);
+    }
+  }
+  return [...parts.values()].sort((a, b) => b.needed - a.needed);
+}
+
 async function renderNext() {
   const d = state.line = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost'), most = Math.max(1, ...d.lots.map(l => l.units)), top = Math.max(1, ...d.buying.map(b => b.holdCost));
   const orders = l => {
@@ -376,8 +390,9 @@ async function renderNext() {
       <div class="scroll"><table><thead><tr><th>Item</th><th class="r wide">Good stock</th><th class="r wide">On the road</th><th class="r wide">Needed</th><th class="r wide">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>
       ${d.buying.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="r wide">${n(b.stock)}</td><td class="r wide">${n(b.inTransit)}</td><td class="r wide">${n(b.need)}</td><td class="r wide">${n(b.onOrder)}</td><td class="r"><b>${n(b.canHold)}</b></td><td class="r">${usd(b.holdCost)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * b.holdCost / top).toFixed(1)}%"></i></td></tr>`).join('')}</tbody>
       <tfoot><tr><td>Total</td>${['stock', 'inTransit', 'need', 'onOrder'].map(k => `<td class="r wide">${n(sum(d.buying, k))}</td>`).join('')}<td class="r">${n(sum(d.buying, 'canHold'))}</td><td class="r">${usd(hold)}</td><td class="barcol"></td></tr></tfoot></table></div></section>
-    ${d.short.length ? `<section class="block"><h2>Baskets that wait for a part</h2><p class="soft">Each one that ships takes ageing stock with it. These are the trucks to call about.</p>
-      <ul class="calledlist parts2">${d.short.map(x => `<li><div><b>${esc(x.product)}</b><br><span class="soft">${Object.entries(x.missing).map(([i, u]) => `${esc(i)}, ${n(u)} needed`).join('; ')}</span><br>${x.trucks.slice(0, 3).map(k => `${n(k.units)} from ${esc(k.supplier)}, promised ${nice(k.promised)}${k.late ? ' <span class="late">late</span>' : ''}`).join('<br>') || 'Nothing on the road.'}</div><span class="num">${n(x.baskets)} waiting</span></li>`).join('')}</ul></section>` : ''}`;
+    ${d.short.length ? `<section class="block"><h2>The trucks to call about</h2><p class="soft">These parts ran out. Every basket that waits for one also holds back ageing stock that would go out with it.</p>
+      <ul class="calledlist parts2">${missing(d.short).map(m => `<li><div><b class="pick">${esc(m.name)}: ${n(m.needed)} missing</b>${m.trucks.slice(0, 4).map(k => `${n(k.units)} from <b>${esc(k.supplier)}</b>, promised ${nice(k.promised)}${k.late ? ' <span class="late">late</span>' : ''}`).join('<br>') || 'Nothing on the road.'}
+        <br><span class="soft">Waiting for it: ${m.baskets.map(x => `${n(x.baskets)} ${esc(x.product)}`).join(', ')}.</span></div></li>`).join('')}</ul></section>` : ''}`;
 }
 
 /* ---------- Warehouse ---------- */
@@ -412,7 +427,7 @@ async function renderWarehouse() {
         <li><b class="num huge">${pct(w.onTime).toFixed(1)}%</b> of supplier deliveries came by the day the supplier promised (${pct(w.asRequested).toFixed(1)}% by the date on our order).</li>
         <li><b class="num huge">${usd(w.revenue.value)}</b> of store orders placed since Nov 20.</li>
         <li class="soft">These numbers are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</li></ul></section>
-    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The same days carry a "damp air" mark on the Last call stairs.</p>
+    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The same days carry a "damp air" mark on the days on the first page.</p>
       ${hours(w.humidity, spell)}${alert}</section>
     <div class="parts">
       ${part('Which suppliers deliver late', 'Share of deliveries on time, worst first.', `<p class="legend"><span><i class="k o"></i>by the day the supplier promised</span><span><i class="k c"></i>by the date on our purchase order</span></p>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
