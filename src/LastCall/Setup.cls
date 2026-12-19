@@ -254,7 +254,6 @@ ClassMethod AddToProduction() As %Status
     quit sc
 }
 
-/// SCO hands out one issue analysis every 30 seconds, which is half an hour for 59 lots. Once a second is enough for us.
 /// Installing twice must not add an item twice.
 ClassMethod AddItem(name As %String, class As %String, comment As %String, interval As %String = "") As %Status [ Private ]
 {
@@ -262,6 +261,7 @@ ClassMethod AddItem(name As %String, class As %String, comment As %String, inter
     quit ##class(SC.Core.Util.SCDefaultProductionUtil).AddBusinessItem(..#PRODUCTION, name, class, "Last Call", 1, 1, 1, comment, interval)
 }
 
+/// SCO hands out one issue analysis every 30 seconds, which is half an hour for 59 lots. Once a second is enough for us.
 ClassMethod AnalyzeFaster() As %Status
 {
     set item = ##class(Ens.Config.Production).OpenItemByConfigName(..#PRODUCTION_"||Queue Issue Analysis", .sc)

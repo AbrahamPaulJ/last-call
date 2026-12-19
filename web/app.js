@@ -73,7 +73,7 @@ function say(p) {
     ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
     <ul class="also">
       ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}. It could save the most food.</li>` : ''}
-      ${state.held ? `<li><a href="#next"><b class="num">${usd(state.held)}</b> on order that nothing needs before Feb 1</a> Why this keeps happening.</li>` : ''}
+      <li><a href="#next">${state.held === undefined ? 'Goods' : `<b class="num">${usd(state.held)}</b>`} on order that nothing needs before Feb 1</a> Why this keeps happening.</li>
     </ul>`;
   count($('#bignum'), hot ? 'lost' : 'won', hot ? w.cash : Math.max(0, t.decidedCash), v => usd(v));
   const good = t.goodButTooOld;

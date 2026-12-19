@@ -1,6 +1,6 @@
 /* Time running out. Night is money that is gone, orange is money still open, yellow goes tonight, blue is approved.
    The colours are the pallet rack (orange beams, blue uprights) in a warehouse before a December sunrise. */
-@font-face{font-family:"Last Call Condensed";src:url(condensed.woff) format("woff");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Last Call Condensed";src:url(condensed.woff) format("woff");font-weight:400 700;font-display:block}
 :root{
   --night:#0c1220; --night2:#161f33; --rule:#2c3855; --dash:#7684a3;
   --ink:#f4f0e7; --soft:#b3bccf; --open:#f47b20; --hot:#ffd84a; --safe:#2f66cf; --safeText:#a3c0ff;
@@ -10,6 +10,7 @@
 }
 *{box-sizing:border-box}
 body{margin:0;padding-bottom:84px;background:var(--night);color:var(--ink);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%}
+main{min-height:100vh}
 a{color:var(--ink);text-underline-offset:3px}
 p{margin:0 0 8px}
 .num{font-variant-numeric:tabular-nums}
