@@ -19,6 +19,10 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 
 ![The Last Call page](docs/img/last-call.png)
 
+Sam approves, the grocer answers on a phone, and what the grocer left comes back with a new plan:
+
+![The page of the grocer beside the page of Sam, seconds after the grocer has answered](docs/img/answer.png)
+
 ## Five minutes as Sam
 
 1. **Read the left side.** The big number is what the plan loses if nothing happens before Monday. Each bar below it is a working day:
