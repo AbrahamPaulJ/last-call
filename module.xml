@@ -4,7 +4,7 @@
     <Module>
       <Name>last-call</Name>
       <Version>1.0.0</Version>
-      <Description>Last Call for InterSystems Supply Chain Orchestrator: what to do with each lot that is too old for stores, by which day, and what that saves.</Description>
+      <Description>Last Call for InterSystems Supply Chain Orchestrator: what to do with each lot that is too old for stores, by which day, and what waiting costs.</Description>
       <Keywords>supply chain orchestrator, SCO, inventory, expiry, embedded python</Keywords>
       <Author>
         <Person>Abraham Jaison</Person>

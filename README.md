@@ -1,10 +1,11 @@
 # Last Call
 
-**TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is still good food: 61,189 units, $317,034
+**TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is not past its date: 61,189 units, $317,034
 at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
-waiting costs: **about $10,700 is gone by Monday** (our estimate, see [the assumptions](#what-is-data-and-what-is-an-assumption)). Sam
+waiting costs: **about $10,700 is gone by Monday**, if a local grocer pays 20% of cost and takes it the same day. Both are
+[our assumptions](#what-is-data-and-what-is-an-assumption); if the grocer needs a day's notice it is $1,526. Sam
 approves or changes it, InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue, and Undo takes it back.
-A second page shows why it keeps happening. The third is the contest dashboard.
+A second page shows what gets too old next. The third is the contest dashboard.
 
 ```bash
 git clone https://github.com/AbrahamPaulJ/last-call.git
@@ -27,7 +28,7 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 5. **Press a lot's name** for the reason, the split and "See it in SCO": the inventory record, the issue, the decision and the options SCO stored.
    "Change the split" counts the money while you type.
 6. **Press "Go to Mon Dec 14"** and see what Friday cost.
-7. **Open "Next in line".** Lots that cross the 21-day line this week, 36,547 units to sell ahead, $449,985 of goods on order that nothing
+7. **Open "Next in line".** Lots that cross the 21-day line this week, 36,547 units to sell ahead by early January, $449,985 of goods on order that nothing
    needs before February, and the trucks to call about.
 8. **Open "Warehouse".** Late suppliers, late orders, revenue, humidity, and the next lot to pick.
 
@@ -63,7 +64,7 @@ first, bin it if they say no", and counts it as binned until they say yes. Check
 
 | Task | What you get | SCO and IRIS features | Code |
 |---|---|---|---|
-| 1. Supplier performance | 59.6% of deliveries came by the day the supplier promised. By the date on our own order it is 82.8%. Both are shown per supplier. | Analytics cube on `SC.Data.SupplyShipment`, two Business KPIs | [Suppliers.cls](src/LastCall/Cube/Suppliers.cls), [Setup.cls](src/LastCall/Setup.cls) |
+| 1. Supplier performance | 59.6% of deliveries came by the day the supplier promised. By the date on our own order it is 82.8%. Both are shown per supplier. This counts deliveries that have arrived; 22 more are overdue and still on the road. | Analytics cube on `SC.Data.SupplyShipment`, two Business KPIs | [Suppliers.cls](src/LastCall/Cube/Suppliers.cls), [Setup.cls](src/LastCall/Setup.cls) |
 | 2. Next-expiring lot | `GET /lastcall/api/next-lot/PART007`, with the skipped lots and why | IRIS REST on `SC.Data.ProductInventory` | [NextLot.cls](src/LastCall/NextLot.cls), [openapi.json](web/openapi.json) |
 | 3. Humidity alerts | One SCO issue per damp spell, not one per hour | Business service (HTTP), BPL process, DTL, custom SCO objects, cube, Business KPI that raises the issue | [Weather](src/LastCall/Weather) |
 | 4. Dashboard | The Warehouse page, and an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
@@ -96,7 +97,7 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
   trip to a door, and none for fewer than 100 units. For every item it tries every way to spread the lots over the weeks and takes the one that sells
   most. What nobody pays for goes to the food bank while there is time. Every lot has its reason in one or two sentences.
 - **Issues** are SCO's own: opened by the KPI, closed through SCO, and closed by SCO itself when a lot no longer matches.
-- **Decisions are never deleted.** Undo marks them "undone".
+- **Undo never deletes a decision**, it marks it "undone". Only "Start over" and a new install clear them.
 - **Next in line** adds all open store orders to the whole demand plan up to Jan 31, which overstates the need on purpose. Stock counts
   only for days on which it can still ship. What is left over can be held back, or sold ahead while it is fresh.
 
@@ -104,18 +105,19 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
 
 | | |
 |---|---|
-| Needs | Docker with Compose v2, about 4 GB of free memory and 8 GB of disk |
+| Needs | Docker with Compose v2, 4 GB of free memory to be safe (the containers are capped at 2.6 GB) and 8 GB of disk (the finished image is 6.2 GB) |
 | First start | 2 minutes on our machine once the SCO image is there. The image itself is a 1.6 GB download. |
 | Tested on | Docker 29 in WSL2 (Ubuntu) on Windows 11, opened in Chromium. 16 GB of memory in all. |
-| Not tested on | macOS and Docker Desktop. The SCO image is x86-64. |
+| Not tested on | macOS, Docker Desktop and ARM. The SCO image exists for x86-64 and arm64; we ran only x86-64. |
 | Other port | `LASTCALL_PORT=8080 docker compose up -d --build --wait` |
-| Live weather | `WEATHER_URL=https://api.open-meteo.com/v1/forecast docker compose up -d` |
+| Weather straight from Open-Meteo, for the week of the app's day | `WEATHER_URL=https://api.open-meteo.com/v1/forecast docker compose up -d` |
 | Stop and remove | `docker compose down` |
 
 The build downloads the CrunchCo files from the contest repository at commit `90f15b9`, checks their checksum, loads them into SCO and builds the
-cubes. The weather container replays real Open-Meteo readings for Harrisburg, recorded on Dec 19, so the app needs no internet once it is built.
+cubes. The weather container replays hourly Open-Meteo values for Harrisburg, taken on Dec 19. So on Dec 11 the "forecast" is the weather that came. The app needs no
+internet once it is built.
 
-The page opens without a login because it is a demo. It runs with its own IRIS role, which can use SCO's tables and nothing else on the server.
+The page opens without a login because it is a demo. It runs with its own IRIS role instead of `%All`: it can read and write SCO's database and use its cubes, but not manage the server or its users.
 Do not put it on an open network like this.
 
 ### Or with IPM, into an SCO you already run
@@ -133,8 +135,10 @@ zpm "load /path/to/last-call"
 do ##class(LastCall.Setup).InstallFromPackage()
 ```
 
-The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.0.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock that is
-already in SCO stays as it is. Only an empty SCO gets the CrunchCo files. The weather then comes live from Open-Meteo.
+The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.0.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
+quantities already in SCO stay as they are; empty cost, value and lot number fields are filled. The setup restarts SCO's production and lets it analyse
+one issue a second instead of one every 30 seconds. Only an empty SCO gets the CrunchCo files. The weather comes from Open-Meteo, for the week of the
+app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
 
 ## Tests
 
@@ -147,7 +151,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
-- [test_readme.py](tests/test_readme.py) reads every figure on this page back from the running app.
+- [test_readme.py](tests/test_readme.py) reads the money, stock and order figures on this page back from the running app.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).
 
 ## Limits
