@@ -83,13 +83,14 @@ ClassMethod Warehouse() As %Status
 
 /// A report as a CSV file that opens in a spreadsheet. Names: plan (every old lot, line by line), pull-sheet (what is
 /// approved, door by door), purchase-orders (what could be held back), suppliers (on time, overdue, asked, held) and kpis.
-/// Path name (plan.csv): plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv or kpis.csv
+/// Three more are plain tables for a BI tool, read from the SQL views in LastCall_BI: shipments, lots and store-orders.
+/// Path name (plan.csv): plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv, kpis.csv, shipments.csv, lots.csv or store-orders.csv
 /// 200: text/csv with a header line
 /// 404: No such report
 ClassMethod Report(name As %String) As %Status
 {
     try {
-        if '$listfind($listbuild("plan.csv", "pull-sheet.csv", "purchase-orders.csv", "suppliers.csv", "kpis.csv"), name) throw ##class(%Exception.General).%New("LastCall", 404, , "No such report. There are plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv and kpis.csv.")
+        if '$listfind($listbuild("plan.csv", "pull-sheet.csv", "purchase-orders.csv", "suppliers.csv", "kpis.csv", "shipments.csv", "lots.csv", "store-orders.csv"), name) throw ##class(%Exception.General).%New("LastCall", 404, , "No such report. There are plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv, kpis.csv, and for a BI tool shipments.csv, lots.csv and store-orders.csv.")
         set report = ##class(LastCall.Planner).Call("report", name)
         set %response.ContentType = "text/csv", %response.CharSet = "utf-8"
         do %response.SetHeader("Content-Disposition", "attachment; filename="""_report.file_"""")

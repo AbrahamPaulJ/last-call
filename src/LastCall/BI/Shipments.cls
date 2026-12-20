@@ -1,0 +1,6 @@
+/// For an outside BI tool such as Power BI or Tableau: one row per supply shipment, judged by the same rules as the
+/// LastCallSuppliers cube. DaysLate counts from the day the supplier promised; for a truck still on the road, up to today.
+Class LastCall.BI.Shipments [ ClassType = view, CompileAfter = (LastCall.Util, LastCall.Warehouse, SC.Data.Supplier, SC.Data.SupplyShipment, SC.Data.SupplyShipmentLine), DdlAllowed, Not ProcedureBlock, SqlTableName = Shipments, ViewQuery = { SELECT h.uid AS Shipment, s.name AS Supplier, h.status AS Status, CAST(h.actualShipDate AS DATE) AS ShippedOn, CAST(h.committedTimeOfArrival AS DATE) AS PromisedDay, CAST(LastCall.RequestedOnOrder(h.uid) AS DATE) AS OrderDay, CAST(h.actualTimeOfArrival AS DATE) AS ArrivedDay, LastCall.Met(h.committedTimeOfArrival, h.actualTimeOfArrival) AS AgainstPromise, LastCall.Met(LastCall.RequestedOnOrder(h.uid), h.actualTimeOfArrival) AS AgainstOrder, LastCall.Overdue(h.committedTimeOfArrival, h.actualTimeOfArrival) AS Overdue, LastCall.DaysLate(h.committedTimeOfArrival, h.actualTimeOfArrival) AS DaysLate, (SELECT SUM(l.quantityShipped) FROM SC_Data.SupplyShipmentLine l WHERE l.supplyShipmentId = h.uid) AS Units FROM SC_Data.SupplyShipment h JOIN SC_Data.Supplier s ON s.uid = h.supplierId } ]
+{
+
+}

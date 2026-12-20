@@ -587,6 +587,8 @@ def report(name):
         text = reports.suppliers(store.warehouse_today(), json.loads(next_in_line()))
     elif kind == "kpis":
         text = reports.kpis(store.warehouse_today())
+    elif kind in reports.TABLES:
+        text = reports.table(kind, store.rows)
     else:
         raise ValueError("No such report.")
     return json.dumps({"file": "last-call-%s-%s.csv" % (kind, store.today()), "text": text})

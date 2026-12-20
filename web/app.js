@@ -474,7 +474,7 @@ function dayReport(p, d, w) {
     ${table([['Who'], ['Units agreed', 1], ['Money agreed', 1], ['Units waiting', 1]], p.doors.map(x => [`The ${them(x.channel)}`, n(x.agreed.units), usd(x.agreed.cash), n(x.waiting.units)]))}
     ${d ? `<h2>5. The next wave</h2><p>${usd(sum(d.buying, 'holdCost'))} of goods are on purchase orders that nothing needs before ${nice(plus(d.until, 1))}. ${d.holds.length ? `${s(d.holds.length, 'supplier')} asked, ${usd(sum(d.holds, 'heldValue'))} held back so far.` : 'No supplier has been asked yet.'} ${n(sum(d.lots, 'units'))} more units get too old for stores within 7 days.</p>
       ${table([['Item'], ['Good stock', 1], ['On the road', 1], ['Needed', 1], ['Ordered, not shipped', 1], ['Could be held back', 1], ['At cost', 1]], d.buying.filter(b => b.canHold).map(b => [esc(b.name), n(b.stock), n(b.inTransit), n(b.need), n(b.onOrder), n(b.canHold), usd(b.holdCost)]))}` : ''}
-    ${w ? `<h2>6. The round</h2>${table([['SCO Business KPI'], ['Value', 1], ['Watching from', 1], ['Warning from', 1], ['State']], w.kpis.map(k => [esc(k.label), k.deepseeKpiSpec.valueType === 'percentage' && k.whole ? pct(k).toFixed(1) + '%' : n(k.value), has(k.watchingThreshold) ? n(k.watchingThreshold) : '', has(k.warningThreshold) ? n(k.warningThreshold) : '', level(k).text.split(':')[0]]))}
+    ${w ? `<h2>6. The round</h2>${table([['SCO Business KPI'], ['Value', 1], ['Watching from', 1], ['Warning from', 1], ['State']], w.kpis.map(k => [esc(k.label), k.deepseeKpiSpec.valueType === 'percentage' && k.whole ? pct(k).toFixed(1) + '%' : k.field === 'revenue' ? usd(k.value) : n(k.value), has(k.watchingThreshold) ? n(k.watchingThreshold) : '', has(k.warningThreshold) ? n(k.warningThreshold) : '', level(k).text.split(':')[0]]))}
       <h3>Suppliers</h3>${table([['Supplier'], ['Deliveries', 1], ['By the promised day', 1], ['By the date on our order', 1], ['Trucks overdue now', 1]], w.onTimeBySupplier.map(r => [esc(r.label), n(r.whole), pct(r).toFixed(1) + '%', pct(asked[r.label]).toFixed(1) + '%', n(late[r.label] || 0)]))}` : ''}
     <h2>What the money rests on</h2><p>${terms(p)} None of these prices are in CrunchCo's files.</p>
     <p>SCO issues: ${n(p.sco.closed)} closed, ${n(p.sco.open)} open.</p>`;
@@ -770,7 +770,8 @@ function renderClose(p) {
     <section><h2>Take it with you</h2>
       <div class="go1"><button type="button" class="main" data-act="printday">Print the day report, or save it as PDF</button></div>
       <ul class="files">${REPORTS.map(([file, name, text]) => `<li><a class="button" href="api/reports/${file}" download>${file}</a><span><b>${name}</b>: ${text}</span></li>`).join('')}</ul>
-      <p class="soft">The CSV files open in a spreadsheet. Each is made from the same API answer as the page, so they can not disagree. Other systems read the same numbers: <a href="docs">the API page</a>.</p></section></div>
+      <p class="soft">The CSV files open in a spreadsheet. Each is made from the same API answer as the page, so they can not disagree. Other systems read the same numbers: <a href="docs">the API page</a>.</p>
+      <p class="soft">For a BI tool, three plain tables from the SQL views in <code>LastCall_BI</code>: ${['shipments', 'lots', 'store-orders'].map(f => `<a href="api/reports/${f}.csv" download>${f}.csv</a>`).join(', ')}.</p></section></div>
     <footer class="nxt"><span class="soft">${p.lots.length && w.cash > 0.5 ? `Going on costs ${usd(w.cash)}: ${s(dueLots(p).length, 'lot')} are still due.` : 'Nothing is lost by going on.'}</span><button type="button" id="fwd"${p.lots.length && w.cash > 0.5 ? '' : ' class="main"'} data-act="forward">Go to ${nice(w.until)}</button></footer></div>`);
 }
 

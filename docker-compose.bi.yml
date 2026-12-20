@@ -1,0 +1,9 @@
+# Only for a BI tool that reads over ODBC or JDBC (the InterSystems IRIS connector of Power BI, or Tableau).
+# It opens the SQL port of IRIS on this computer only:
+#   docker compose -f docker-compose.yml -f docker-compose.bi.yml up -d --build --wait
+# Server localhost, port 51972, namespace SC. The views to read are LastCall_BI.Shipments, LastCall_BI.Lots and
+# LastCall_BI.StoreOrders. Without this file the same three tables come as CSV from /lastcall/api/reports/.
+services:
+  sco:
+    ports:
+      - "127.0.0.1:${LASTCALL_SQL_PORT:-51972}:1972"

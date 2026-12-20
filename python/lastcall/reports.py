@@ -69,3 +69,22 @@ def kpis(house):
                      k.get("warningThreshold", ""), "yes" if k.get("issueKpi") else "", spec.get("cube", ""), spec.get("kpiMeasure", ""),
                      " AND ".join(spec.get("kpiConditions", [])), k.get("description", "")])
     return _csv(["KPI", "Label", "Value", "Counted", "Out of", "Watch from", "Warn from", "Raises SCO issues", "Cube", "Measure", "Condition", "What it means"], rows)
+
+
+# Tables for a BI tool, one row per thing, read from the SQL views in LastCall.BI. Power BI and Tableau can load them from
+# these addresses with nothing installed, or read the same views over ODBC.
+TABLES = {
+    "shipments": ("LastCall_BI.Shipments", "Supplier, Shipment, Status, TO_CHAR(ShippedOn, 'YYYY-MM-DD'), TO_CHAR(PromisedDay, 'YYYY-MM-DD'), TO_CHAR(OrderDay, 'YYYY-MM-DD'), "
+                  "TO_CHAR(ArrivedDay, 'YYYY-MM-DD'), AgainstPromise, AgainstOrder, Overdue, DaysLate, Units", "Supplier, PromisedDay, Shipment",
+                  ["Supplier", "Shipment", "Status", "ShippedOn", "PromisedDay", "OrderDay", "ArrivedDay", "AgainstPromise", "AgainstOrder", "Overdue", "DaysLate", "Units"]),
+    "lots": ("LastCall_BI.Lots", "LotNumber, Item, ItemName, Category, Units, Cost, TO_CHAR(Expires, 'YYYY-MM-DD'), DaysLeft, Age, Decision, Lot", "Expires, LotNumber",
+             ["LotNumber", "Item", "ItemName", "Category", "Units", "Cost", "Expires", "DaysLeft", "Age", "Decision", "Lot"]),
+    "store-orders": ("LastCall_BI.StoreOrders", "Store, StoreOrder, TO_CHAR(Placed, 'YYYY-MM-DD'), TO_CHAR(ShipBy, 'YYYY-MM-DD'), Status, State, OrderValue", "Store, Placed, StoreOrder",
+                     ["Store", "StoreOrder", "Placed", "ShipBy", "Status", "State", "OrderValue"]),
+}
+
+
+def table(kind, rows):
+    """A view as CSV. rows(sql) runs the query: the store's function, handed in so this file needs no IRIS to be read."""
+    view, fields, order, head = TABLES[kind]
+    return _csv(head, [["" if v is None else v for v in r] for r in rows("SELECT %s FROM %s ORDER BY %s" % (fields, view, order))])

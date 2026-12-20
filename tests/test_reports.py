@@ -70,6 +70,32 @@ class Reports(unittest.TestCase):
             self.assertEqual((rows[name]["Answer"], float(rows[name]["Asked to hold back"])), ("waiting", h["askedValue"]))
         self.assertEqual(call("POST", "/holds/undo", {})[0], 200)
 
+    def test_tables_for_a_bi_tool_agree_with_the_kpis(self):
+        """shipments, lots and store orders come from the SQL views in LastCall_BI. They must count what the cubes count."""
+        house = get("/warehouse")
+        ships = report("shipments.csv")[2]
+        came = [r for r in ships if r["ArrivedDay"]]
+        self.assertEqual(len(came), house["onTime"]["whole"])
+        self.assertEqual(sum(r["AgainstPromise"] == "OnTime" for r in ships), house["onTime"]["part"])
+        self.assertEqual(sum(r["AgainstOrder"] == "OnTime" for r in ships), house["asRequested"]["part"])
+        overdue = [r for r in ships if r["Overdue"] == "Overdue"]
+        self.assertEqual(len(overdue), sum(o["shipments"] for o in house["overdue"]))
+        self.assertEqual({r["Shipment"] for r in overdue}, {r["shipment"] for r in house["overdueLines"]})
+        self.assertTrue(all(int(r["DaysLate"]) > 0 and not r["ArrivedDay"] for r in overdue))
+        for r in came:  # days late against the promised day, never negative, 0 exactly when in time
+            self.assertEqual(int(r["DaysLate"]) == 0, r["AgainstPromise"] == "OnTime", r)
+            self.assertRegex(r["PromisedDay"], r"^20\d\d-\d\d-\d\d$")
+        self.assertEqual({r["Supplier"] for r in ships}, {r["label"] for r in house["onTimeBySupplier"]})
+        lots = report("lots.csv")[2]
+        old = sum(int(float(r["Units"])) for r in lots if r["Age"] in ("Expired", "TooOld"))
+        self.assertEqual((old, sum(int(float(r["Units"])) for r in lots)), (house["tooOld"]["part"], house["tooOld"]["whole"]))
+        self.assertEqual(sum(r["Decision"] == "NeedsDecision" for r in lots), house["toDecide"]["value"])
+        self.assertEqual({r["LotNumber"] for r in lots if r["Decision"] == "NeedsDecision"}, {l["lotNumber"] for l in self.plan["lots"]})
+        orders = report("store-orders.csv")[2]
+        self.assertEqual(sum(r["State"] == "Late" for r in orders), house["lateOrders"]["value"])
+        self.assertEqual({r["State"] for r in orders}, {"Late", "Open", "Shipped"})
+        self.assertAlmostEqual(sum(float(r["OrderValue"]) for r in orders), sum(r["value"] for r in house["ordersByState"]), 1)
+
     def test_unknown_report(self):
         for name in ("nope.csv", "plan", "plan.csv.exe"):
             status, answer = call("GET", "/reports/" + name)

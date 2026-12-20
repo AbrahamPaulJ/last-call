@@ -364,7 +364,7 @@
           {
             "name": "name",
             "in": "path",
-            "description": "plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv or kpis.csv",
+            "description": "plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv, kpis.csv, shipments.csv, lots.csv or store-orders.csv",
             "schema": {
               "type": "string"
             },
@@ -380,7 +380,7 @@
             "description": "No such report"
           }
         },
-        "description": "Names: plan (every old lot, line by line), pull-sheet (what is approved, door by door), purchase-orders (what could be held back), suppliers (on time, overdue, asked, held) and kpis."
+        "description": "Names: plan (every old lot, line by line), pull-sheet (what is approved, door by door), purchase-orders (what could be held back), suppliers (on time, overdue, asked, held) and kpis. Three more are plain tables for a BI tool, read from the SQL views in LastCall_BI: shipments, lots and store-orders."
       }
     },
     "/api/channels": {

@@ -1,7 +1,7 @@
 Include %occStatus
 
 /// Small shared rules: what day it is, how old a lot is, what counts as late.
-/// Cubes, the REST API and the planner all call these, so a rule lives in one place.
+/// Cubes, the REST API, the planner and the SQL views in LastCall.BI all call these, so a rule lives in one place.
 Class LastCall.Util
 {
 
@@ -37,14 +37,14 @@ ClassMethod Nice(when As %String) As %String
 }
 
 /// Whole days from today until a date. Negative when it has passed, "" when there is no date.
-ClassMethod DaysLeft(when As %String) As %Integer
+ClassMethod DaysLeft(when As %String) As %Integer [ SqlName = DaysLeft, SqlProc ]
 {
     if when = "" quit ""
     quit $zdateh($piece(when, " "), 3) - $zdateh(..Today(), 3)
 }
 
 /// Can stores still take it? Empty, Expired, TooOld, NextInLine or Good.
-ClassMethod Age(quantity As %Numeric, expires As %String) As %String
+ClassMethod Age(quantity As %Numeric, expires As %String) As %String [ SqlName = Age, SqlProc ]
 {
     if quantity <= 0 quit "Empty"
     set left = ..DaysLeft(expires)
@@ -56,7 +56,7 @@ ClassMethod Age(quantity As %Numeric, expires As %String) As %String
 }
 
 /// Does Sam still have to say what happens to this lot? NeedsDecision, Decided or NotNeeded.
-ClassMethod DecisionState(lotUid As %String, quantity As %Numeric, expires As %String) As %String
+ClassMethod DecisionState(lotUid As %String, quantity As %Numeric, expires As %String) As %String [ SqlName = DecisionState, SqlProc ]
 {
     set age = ..Age(quantity, expires)
     if (age '= "Expired") && (age '= "TooOld") quit "NotNeeded"
@@ -64,15 +64,23 @@ ClassMethod DecisionState(lotUid As %String, quantity As %Numeric, expires As %S
 }
 
 /// Was a date met? OnTime when done on or before the promised day, Late after it, NotDelivered when still on the road.
-ClassMethod Met(promised As %String, done As %String) As %String
+ClassMethod Met(promised As %String, done As %String) As %String [ SqlName = Met, SqlProc ]
 {
     if done = "" quit "NotDelivered"
     if promised = "" quit "NoDate"
     quit $select($piece(done, " ") ] $piece(promised, " "): "Late", 1: "OnTime")
 }
 
+/// Days past the promised day: 0 when it came in time, and for a truck still on the road the days it is overdue today.
+ClassMethod DaysLate(promised As %String, done As %String) As %Integer [ SqlName = DaysLate, SqlProc ]
+{
+    if promised = "" quit ""
+    set late = $select(done = "": -..DaysLeft(promised), 1: $zdateh($piece(done, " "), 3) - $zdateh($piece(promised, " "), 3))
+    quit $select(late > 0: late, 1: 0)
+}
+
 /// The delivery day we asked for on the purchase order behind a supply shipment (each shipment serves one order).
-ClassMethod RequestedOnOrder(shipmentUid As %String) As %String
+ClassMethod RequestedOnOrder(shipmentUid As %String) As %String [ SqlName = RequestedOnOrder, SqlProc ]
 {
     set when = ""
     &sql(SELECT TOP 1 po.requestedDeliveryDate INTO :when
@@ -88,7 +96,7 @@ ClassMethod Overdue(promised As %String, done As %String) As %String
 }
 
 /// A store order is late when it has not fully shipped and the ship day we committed to has passed.
-ClassMethod OrderState(status As %String, committedShip As %String) As %String
+ClassMethod OrderState(status As %String, committedShip As %String) As %String [ SqlName = OrderState, SqlProc ]
 {
     if (status '= "Open") && (status '= "PartialShip") quit "Shipped"
     quit $select((committedShip '= "") && (..DaysLeft(committedShip) < 0): "Late", 1: "Open")
