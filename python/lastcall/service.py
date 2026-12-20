@@ -206,6 +206,24 @@ def _waiting(waiting, channels, today, tomorrow, taken, recipes, **grocer):
     return now, round(now - later, 2)
 
 
+def _choices(waiting, channels, today, tomorrow, taken, recipes, result, later):
+    """Four ways through today for the lots still open, each with its money and where the units end up. The first is the plan.
+
+    binned includes what the food bank is asked about first: it counts as binned until they say yes.
+    """
+    def row(key, lines):
+        units = planner.units_by_channel(lines)
+        return {"key": key, "cash": planner.cash(lines), "sold": sum(units.get(c, 0) for c in ("outlet", "staff", "basket")),
+                "given": units.get("foodbank", 0), "binned": units.get("bin", 0)}
+
+    nobody_pays = [dict(c, active=False) if c["uid"] in ("outlet", "staff", "basket") else c for c in channels]
+    food = sum(l["units"] for l in waiting if l["category"] != planner.PACKAGING)
+    bin_cost = next(c["costEach"] for c in channels if c["uid"] == "bin")
+    return [row("plan", result), dict(row("wait", later), until=tomorrow.isoformat()),
+            row("give", planner.plan(waiting, nobody_pays, today, taken, recipes)),
+            {"key": "bin", "cash": -round(food * bin_cost, 2), "sold": 0, "given": 0, "binned": food}]
+
+
 def _drain(waiting, channels, today, taken, recipes):
     """What the open lots still bring if Sam waits: one entry per working day, until waiting longer costs nothing more."""
     out, when = [], today
@@ -434,7 +452,8 @@ def plan():
                          expires=by_lot[d["lot"]]["expires"][:10], late=d["status"] == "approved" and min(line["by"] for line in json.loads(d["split"])) < today.isoformat())
                     for d in decisions if d["lot"] in by_lot],
         "drain": _drain(waiting, channels, today, taken, recipes),
-        "doors": doors, "news": store.news(),
+        "doors": doors, "news": store.news(), "sco": store.issues(),
+        "choices": _choices(waiting, channels, today, tomorrow, taken, recipes, result, later),
         "messages": _messages(decisions, lots, channels, today, store.warehouse()),
         "totals": {
             "stockUnits": sum(l["units"] for l in lots),
@@ -554,3 +573,20 @@ def next_in_line():
                        "sellAhead": _sell_ahead(lots, need, today, until),
                        "holds": _holds(store.holds()), "news": store.news(),
                        "buying": sorted(buying, key=lambda b: -b["holdCost"])})
+
+
+def report(name):
+    """A report as CSV text, from the same answers the page shows: {"file": "last-call-plan-2026-12-11.csv", "text": "..."}"""
+    from . import reports
+    kind = name[:-4] if name.endswith(".csv") else name
+    if kind in ("plan", "pull-sheet"):
+        text = getattr(reports, kind.replace("-", "_"))(json.loads(plan()))
+    elif kind == "purchase-orders":
+        text = reports.purchase_orders(json.loads(next_in_line()))
+    elif kind == "suppliers":
+        text = reports.suppliers(store.warehouse_today(), json.loads(next_in_line()))
+    elif kind == "kpis":
+        text = reports.kpis(store.warehouse_today())
+    else:
+        raise ValueError("No such report.")
+    return json.dumps({"file": "last-call-%s-%s.csv" % (kind, store.today()), "text": text})

@@ -1,8 +1,13 @@
 Include %occStatus
 
-/// REST API and web page of Last Call, both under /lastcall. The API is described in web/openapi.json.
-Class LastCall.API Extends %CSP.REST
+/// What to do with stock that can no longer ship to stores, on InterSystems Supply Chain Orchestrator. Every press on the Last Call page is one of these routes.
+/// The page and this API both live under /lastcall. LastCall.Docs makes /lastcall/docs from the routes and comments below.
+Class LastCall.API Extends LastCall.Docs
 {
+
+Parameter DOCSTITLE = "Last Call";
+
+Parameter DOCSVERSION = "1.2.0";
 
 Parameter CONTENTTYPE = "application/json";
 
@@ -29,6 +34,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/api/lots/:lot/sco" Method="GET" Call="InSco"/>
   <Route Url="/api/next-in-line" Method="GET" Call="NextInLine"/>
   <Route Url="/api/warehouse" Method="GET" Call="Warehouse"/>
+  <Route Url="/api/reports/:name" Method="GET" Call="Report"/>
   <Route Url="/api/channels" Method="PUT" Call="SaveChannels"/>
   <Route Url="/api/channels/reset" Method="POST" Call="ResetChannels"/>
   <Route Url="/api/today" Method="PUT" Call="SetToday"/>
@@ -37,54 +43,112 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 </Routes>
 }
 
-/// Task 2. The lot of an item that expires next and may still ship, plus what was skipped and why.
-/// ?days=21 changes the limit, ?qty=500 adds the lots needed for that many units.
+/// The in-stock lot of an item that expires next and may still ship (contest task 2). Skips empty lots, expired lots and lots
+/// with fewer than `days` days left. A lot with exactly `days` days left still ships.
+/// Path item (PART007): The uid of the item, PART001 to PART016 in the CrunchCo data
+/// Query days (21): Days a lot must still have. Default 21
+/// Query qty (3500): Also list the lots to pick for this many units, oldest first
+/// 200: The lot, or lot = null with a message. `skipped` says which older lots were passed over and why
+/// 400: days or qty is not a whole number
+/// 404: No such item
 ClassMethod NextLot(item As %String) As %Status
 {
     quit ..Answer($classmethod("LastCall.NextLot", "Find", item, $get(%request.Data("days", 1)), $get(%request.Data("qty", 1))))
 }
 
+/// Lots too old for stores, each with a recommended split, its last day and its money. Also the decisions in force, the
+/// buyers who were asked, the money for each day of waiting, and four ways through today with their price.
+/// 200: lots, decided, channels, doors, drain, totals. A line with askFirst counts as binned until the food bank says yes
 ClassMethod Plan() As %Status
 {
     quit ..Ask("plan")
 }
 
+/// Lots that get too old within 7 days, and purchase orders that nothing needs. With the store orders that could take the
+/// lots, the suppliers who were asked to hold orders back, the trucks with missing parts, and stock to sell ahead.
+/// 200: lots, buying, holds, short, sellAhead
 ClassMethod NextInLine() As %Status
 {
     quit ..Ask("next_in_line")
 }
 
+/// The warehouse dashboard, read from SCO Business KPIs and analytics cubes (contest tasks 1, 3 and 4). `kpis` holds the
+/// definition and thresholds of each Business KPI, `sources` the cube query behind every chart.
+/// 200: KPI values with the two counts behind each percentage, stock by age, expiry by day, overdue trucks, humidity
 ClassMethod Warehouse() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Warehouse).Today()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// A report as a CSV file that opens in a spreadsheet. Names: plan (every old lot, line by line), pull-sheet (what is
+/// approved, door by door), purchase-orders (what could be held back), suppliers (on time, overdue, asked, held) and kpis.
+/// Path name (plan.csv): plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv or kpis.csv
+/// 200: text/csv with a header line
+/// 404: No such report
+ClassMethod Report(name As %String) As %Status
+{
+    try {
+        if '$listfind($listbuild("plan.csv", "pull-sheet.csv", "purchase-orders.csv", "suppliers.csv", "kpis.csv"), name) throw ##class(%Exception.General).%New("LastCall", 404, , "No such report. There are plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv and kpis.csv.")
+        set report = ##class(LastCall.Planner).Call("report", name)
+        set %response.ContentType = "text/csv", %response.CharSet = "utf-8"
+        do %response.SetHeader("Content-Disposition", "attachment; filename="""_report.file_"""")
+        do %response.SetHeader("Cache-Control", "no-store")
+        write report.text
+        set sc = $$$OK
+    } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+/// Approve lots. Writes a LotDecision, sets the status of the lot and closes its SCO issue, all or nothing.
+/// Body: {"lots": ["617fcb27-461d-4501-8e32-82b72ba26f21"]}
+/// Body (own split): {"lot": "617fcb27-461d-4501-8e32-82b72ba26f21", "split": {"outlet": 3000, "foodbank": 3164}}
+/// 200: One entry per lot with the decision id and the SCO issue
+/// 400: The split does not add up, a channel is closed, or the lot is already decided
 ClassMethod Decide() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Decisions).Approve(..Body())) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// Take decisions back. Their SCO issues open again, and the records stay as "undone".
+/// Body: {"decisions": ["LC-..."]}
+/// 200: Undone
+/// 404: No such decision
 ClassMethod Undo() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Decisions).Undo(..List("decisions"))) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// Tick a lot off the pull sheet when it has left the building, or take the tick back.
+/// Body: {"decision": "LC-...", "gone": true}
+/// 200: Saved
+/// 404: No such decision
 ClassMethod Gone() As %Status
 {
     try { set body = ..Body(), sc = ..Answer(##class(LastCall.Decisions).Gone(body.decision, body.gone)) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
-/// The page of the grocer, the food bank or a supplier: what we ask them, and nothing else.
+/// What one buyer or supplier is asked, and nothing else. This is what their own page shows: no costs, no other buyers.
+/// Path key: The secret part of their link, from `doors` in /api/plan or `holds` in /api/next-in-line
+/// 200: Their lines
+/// 404: The link is no longer valid
 ClassMethod Door(key As %String) As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Planner).Call("door", ##class(LastCall.Decisions).DoorOf(key))) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// The answer of a buyer or a supplier, line by line. `units` is what they take (or hold back): all, some or 0. Buyers: the rest
+/// goes back to Sam and the SCO issue opens again. Suppliers: the purchase order line in SCO gets smaller. All or nothing.
+/// Path key: The secret part of their link
+/// Body: {"answers": [{"decision": "LC-...", "line": 0, "asked": 1000, "units": 400}]}
+/// 200: asked, accepted and returned units
+/// 400: Not a whole number, too many, too late, or already answered
+/// 404: The link is no longer valid
+/// 409: Somebody else was faster
 ClassMethod DoorAnswers(key As %String) As %Status
 {
     try {
@@ -96,32 +160,47 @@ ClassMethod DoorAnswers(key As %String) As %Status
     quit sc
 }
 
-/// Ask every supplier to hold back what nothing needs.
+/// Ask every supplier to hold back what nothing needs. Opens one SCO issue per supplier. No purchase order changes before they answer.
+/// Body: {}
+/// 200: lines, units and suppliers asked
+/// 400: Nothing left to ask
 ClassMethod AskHolds() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Holds).Ask()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// Put the purchase orders back as they were.
+/// Body: {}
+/// 200: How many lines were put back
 ClassMethod UndoHolds() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Holds).Undo()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// Has anybody answered? Cheap enough to ask every few seconds.
+/// 200: A counter and the last answer
 ClassMethod News() As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Decisions).News()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
-/// What SCO holds about a lot right now: the inventory record, the issue with its scenarios, every decision.
+/// What SCO holds about a lot right now. The inventory record, the issue with its action scenarios, every decision and every answer.
+/// Path lot (617fcb27-461d-4501-8e32-82b72ba26f21): The uid of the lot, from /api/plan
+/// 200: Records
+/// 404: No such lot
 ClassMethod InSco(lot As %String) As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Warehouse).InSco(lot)) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
+/// Change the price assumptions. The plan and the options stored with the SCO issues follow.
+/// Body: {"channels": [{"uid": "outlet", "payPercent": 25, "costEach": 0, "minDaysLeft": 7, "weeklyLimit": 1500, "active": 1, "bookDays": 0, "minUnits": 100}]}
+/// 200: Saved
+/// 400: Unknown channel or a number out of range
 ClassMethod SaveChannels() As %Status
 {
     try {
@@ -146,6 +225,9 @@ ClassMethod SaveChannels() As %Status
     quit sc
 }
 
+/// Back to the starting assumptions.
+/// Body: {}
+/// 200: Saved
 ClassMethod ResetChannels() As %Status
 {
     do ##class(SC.Data.DisposalChannel).Reset()
@@ -153,6 +235,10 @@ ClassMethod ResetChannels() As %Status
     quit ..Answer({"saved": true})
 }
 
+/// Move the day the app treats as today. The snapshot covers Dec 11 2026 to Jan 1 2027.
+/// Body: {"today": "2026-12-14"}
+/// 200: Moved
+/// 400: Not a day in that range
 ClassMethod SetToday() As %Status
 {
     try {
@@ -162,14 +248,18 @@ ClassMethod SetToday() As %Status
     quit sc
 }
 
-/// Back to the first morning: snapshot day, starting assumptions, no decisions.
+/// Start over. Back to the first morning: snapshot day, starting assumptions, no decisions, fresh issues.
+/// Body: {}
+/// 200: Done
 ClassMethod StartOver() As %Status
 {
     try { $$$ThrowOnError(##class(LastCall.Setup).StartOver()) set sc = ..Answer({"today": (##class(LastCall.Util).Today())}) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 
-/// 200 once the data, the cubes and the issues are there. Docker waits for this.
+/// Is it ready? 200 once the data, the cubes and the issues are there. Docker waits for this.
+/// 200: Ready
+/// 503: Not ready
 ClassMethod Health() As %Status
 {
     &sql(SELECT COUNT(*) INTO :lots FROM SC_Data.ProductInventory)

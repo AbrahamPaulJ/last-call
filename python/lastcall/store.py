@@ -55,6 +55,20 @@ def news():
     return iris.cls("LastCall.Decisions").AnswerCount()
 
 
+def issues():
+    """SCO issues that Last Call raised: lots to decide, damp spells and suppliers asked to hold orders back."""
+    out = {"open": 0, "closed": 0}
+    for status, count in rows("SELECT %EXACT(status), COUNT(*) FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall' GROUP BY status"):
+        out["closed" if status == "closed" else "open"] += int(count)
+    return out
+
+
+def warehouse_today():
+    """The dashboard numbers, as the REST API gives them."""
+    import json
+    return json.loads(iris.cls("LastCall.Warehouse").Today()._ToJSON())
+
+
 def door_key(channel):
     return iris.cls("LastCall.Decisions").DoorKey(channel)
 

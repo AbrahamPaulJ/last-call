@@ -1,4 +1,7 @@
-/// Contest task 4: the state of the warehouse. Every number is asked from SCO's Business KPI engine, not worked out again here.
+Include %occStatus
+
+/// Contest task 4: the state of the warehouse. The headline numbers are asked from SCO's Business KPI engine, the charts from the
+/// analytics cubes behind those KPIs. Nothing is worked out a second time here.
 Class LastCall.Warehouse
 {
 
@@ -18,6 +21,64 @@ ClassMethod Today() As %DynamicObject
     set out.humidity = ..Rows("SELECT observedAt, humidity FROM SC_Data.HumidityReading WHERE observedAt >= ? AND observedAt < DATEADD('day', 7, ?) ORDER BY observedAt", out.today, out.today)
     set out.cookieLots = ..Rows("SELECT COUNT(*) AS lots, SUM(i.quantity) AS units FROM SC_Data.ProductInventory i JOIN SC_Data.Product p ON p.uid = i.productId WHERE p.productCategory = 'Cookies' AND i.quantity > 0 AND i.expirationDate >= ?", out.today).%Get(0)
     set out.items = ..Rows("SELECT uid, name FROM SC_Data.Product WHERE type = 'Part' ORDER BY name")
+
+    // the definition behind every KPI above, with its value: the page shows the thresholds and says where a number comes from
+    set out.kpis = ..Definitions()
+    set it = out.kpis.%GetIterator()
+    while it.%GetNext(.i, .def) {
+        set field = $case(def.name, "LastCallStockTooOld": "tooOld", "LastCallLotsToDecide": "toDecide", "LastCallLateOrders": "lateOrders", "LastCallRevenue": "revenue",
+                          "LastCallSupplierOnTime": "onTime", "LastCallSupplierAsRequested": "asRequested", "LastCallDampSpell": "damp", : "")
+        if field = "" continue
+        set def.field = field, value = out.%Get(field)
+        do def.%Set("value", value.value, "number")
+        if value.%IsDefined("part") do def.%Set("part", value.part, "number"), def.%Set("whole", value.whole, "number")
+    }
+    // straight from the cubes, with the query next to the rows
+    set out.sources = {}
+    set out.stockByAge = ..Cube(out.sources, "stockByAge", "LastCallLots", "lots,units,cost",
+        "SELECT {[Measures].[%COUNT],[Measures].[units],[Measures].[cost]} ON 0, NON EMPTY [age].[H1].[age].Members ON 1 FROM [LastCallLots]")
+    set out.expiryByDay = ..Cube(out.sources, "expiryByDay", "LastCallLots", "lots,units,cost",
+        "SELECT {[Measures].[%COUNT],[Measures].[units],[Measures].[cost]} ON 0, NON EMPTY [expires].[H1].[day].Members ON 1 FROM [LastCallLots]", 1)
+    set out.ordersByState = ..Cube(out.sources, "ordersByState", "LastCallOrders", "orders,value",
+        "SELECT {[Measures].[%COUNT],[Measures].[value]} ON 0, NON EMPTY [state].[H1].[state].Members ON 1 FROM [LastCallOrders]")
+    set out.overdueLines = ..Rows("SELECT %EXACT(s.name) AS supplier, %EXACT(h.uid) AS shipment, h.committedTimeOfArrival AS promised, %EXACT(p.name) AS item, SUM(l.quantityShipped) AS units FROM SC_Data.SupplyShipmentLine l JOIN SC_Data.SupplyShipment h ON h.uid = l.supplyShipmentId JOIN SC_Data.Supplier s ON s.uid = h.supplierId JOIN SC_Data.Product p ON p.uid = l.productId WHERE LastCall.Overdue(h.committedTimeOfArrival, h.actualTimeOfArrival) = 'Overdue' GROUP BY h.uid, l.productId ORDER BY h.committedTimeOfArrival, h.uid")
+    quit out
+}
+
+/// Our SCO Business KPI definitions as SCO stores them: label, description, thresholds, cube, measure and conditions.
+ClassMethod Definitions() As %DynamicArray
+{
+    set out = [], rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT name FROM SC_Core_Analytics_KPI.KpiDefinition WHERE name %STARTSWITH 'LastCall' ORDER BY ID")
+    while rs.%Next() {
+        set def = ##class(SC.Core.Analytics.KPI.KpiDefinition).nameIDXOpen(rs.%GetData(1))
+        if '$isobject(def) continue
+        if $$$ISOK(def.%JSONExportToString(.json)) do out.%Push({}.%FromJSON(json))
+    }
+    quit out
+}
+
+/// Rows of an MDX query on one of our cubes: the label of each member and one number per measure. The query itself is
+/// kept in `sources`, so the page can show where a chart comes from. days = 1: the members are days and get an ISO date.
+ClassMethod Cube(sources As %DynamicObject, field As %String, cube As %String, names As %String, mdx As %String, days As %Boolean = 0) As %DynamicArray
+{
+    do sources.%Set(field, {"cube": (cube), "mdx": (mdx)})
+    // SCO's own master task may be rebuilding this cube at this very moment
+    for try = 1:1:5 {
+        set rs = ##class(%DeepSee.ResultSet).%New(), sc = rs.%PrepareMDX(mdx)
+        if $$$ISOK(sc) set sc = rs.%Execute()
+        quit:$$$ISOK(sc)
+        hang 0.5
+    }
+    $$$ThrowOnError(sc)
+    set out = []
+    for r = 1:1:rs.%GetRowCount() {
+        kill label, key
+        do rs.%GetOrdinalLabel(.label, 2, r)
+        set row = {"label": ($get(label(1)))}
+        if days do rs.%GetOrdinalKey(.key, 2, r) set row.day = $zdate(+$get(key(1)), 3)
+        for c = 1:1:$length(names, ",") { do row.%Set($piece(names, ",", c), +rs.%GetOrdinalValue(c, r), "number") }
+        do out.%Push(row)
+    }
     quit out
 }
 

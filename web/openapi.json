@@ -1,32 +1,495 @@
 {
   "openapi": "3.0.3",
-  "info": {"title": "Last Call", "version": "1.1.0", "description": "What to do with stock that can no longer ship to stores. Runs on InterSystems Supply Chain Orchestrator."},
-  "servers": [{"url": "/lastcall/api"}],
+  "info": {
+    "title": "Last Call",
+    "version": "1.2.0",
+    "description": "What to do with stock that can no longer ship to stores, on InterSystems Supply Chain Orchestrator. Every press on the Last Call page is one of these routes. The page and this API both live under /lastcall. LastCall.Docs makes /lastcall/docs from the routes and comments below."
+  },
+  "servers": [
+    {
+      "url": "/lastcall"
+    }
+  ],
   "paths": {
-    "/next-lot/{item}": {"get": {"summary": "The in-stock lot of an item that expires next and may still ship", "description": "Skips empty lots, expired lots and lots with fewer than `days` days left. A lot with exactly `days` days left still ships.", "parameters": [
-      {"name": "item", "in": "path", "required": true, "schema": {"type": "string"}, "example": "PART007"},
-      {"name": "days", "in": "query", "schema": {"type": "integer", "default": 21}},
-      {"name": "qty", "in": "query", "schema": {"type": "integer"}, "description": "Also list the lots to pick for this many units"}],
-      "responses": {"200": {"description": "The lot, or lot = null with a message. `skipped` says which older lots were passed over and why."}, "400": {"description": "days or qty is not a whole number"}, "404": {"description": "No such item"}}}},
-    "/plan": {"get": {"summary": "Lots too old for stores, each with a recommended split, last day and money", "responses": {"200": {"description": "Lots, decisions in force, channels, totals, and one text per door to copy. A line with askFirst is counted as binned until the food bank says yes; bookBy is the day to call."}}}},
-    "/decisions": {"post": {"summary": "Approve lots", "description": "Writes a LotDecision, sets the lot status and closes the SCO issue, all or nothing.", "requestBody": {"content": {"application/json": {"examples": {
-      "recommended": {"value": {"lots": ["617fcb27-461d-4501-8e32-82b72ba26f21"]}}, "own split": {"value": {"lot": "617fcb27-461d-4501-8e32-82b72ba26f21", "split": {"outlet": 3000, "foodbank": 3164}}}}}}},
-      "responses": {"200": {"description": "One entry per lot with the decision id and the SCO issue"}, "400": {"description": "The split does not add up, a channel is closed, or the lot is already decided"}}}},
-    "/decisions/undo": {"post": {"summary": "Take decisions back and open their SCO issues again", "requestBody": {"content": {"application/json": {"example": {"decisions": ["LC-..."]}}}}, "responses": {"200": {"description": "Undone"}, "404": {"description": "No such decision"}}}},
-    "/decisions/gone": {"post": {"summary": "Tick a lot off the pull sheet", "requestBody": {"content": {"application/json": {"example": {"decision": "LC-...", "gone": true}}}}, "responses": {"200": {"description": "Saved"}}}},
-    "/doors/{key}": {
-      "get": {"summary": "What one buyer or supplier is asked, and nothing else", "parameters": [{"name": "key", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The secret part of their link, from `doors` in /plan or `holds` in /next-in-line"}], "responses": {"200": {"description": "Their lines"}, "404": {"description": "The link is no longer valid"}}},
-      "post": {"summary": "Their answer, line by line", "description": "`units` is what they take (or hold back): all, some or 0. Buyers: the rest goes back to Sam and the SCO issue opens again. Suppliers: the purchase order line in SCO gets smaller. All or nothing.", "parameters": [{"name": "key", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"content": {"application/json": {"example": {"answers": [{"decision": "LC-...", "line": 0, "asked": 1000, "units": 400}]}}}}, "responses": {"200": {"description": "asked, accepted and returned units"}, "400": {"description": "Not a whole number, too many, too late, or already answered"}, "404": {"description": "The link is no longer valid"}, "409": {"description": "Somebody else was faster"}}}},
-    "/holds": {"post": {"summary": "Ask every supplier to hold back what nothing needs", "description": "Opens one SCO issue per supplier. No purchase order changes before they answer.", "responses": {"200": {"description": "lines, units and suppliers asked"}, "400": {"description": "Nothing left to ask"}}}},
-    "/holds/undo": {"post": {"summary": "Put the purchase orders back as they were", "responses": {"200": {"description": "How many lines were put back"}}}},
-    "/news": {"get": {"summary": "Has anybody answered? Cheap enough to ask every few seconds", "responses": {"200": {"description": "A counter and the last answer"}}}},
-    "/lots/{lot}/sco": {"get": {"summary": "What SCO holds about a lot: inventory record, issue, action scenarios, decisions", "parameters": [{"name": "lot", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Records"}, "404": {"description": "No such lot"}}}},
-    "/next-in-line": {"get": {"summary": "Lots that get too old within 7 days, store orders that could take them, purchase orders that could be held back, trucks with the missing parts, and stock to sell ahead", "responses": {"200": {"description": "Report"}}}},
-    "/warehouse": {"get": {"summary": "The warehouse dashboard, read from SCO Business KPIs", "responses": {"200": {"description": "KPI values"}}}},
-    "/channels": {"put": {"summary": "Change the price assumptions", "requestBody": {"content": {"application/json": {"example": {"channels": [{"uid": "outlet", "payPercent": 25, "costEach": 0, "minDaysLeft": 7, "weeklyLimit": 1500, "active": 1, "bookDays": 0, "minUnits": 100}]}}}}, "responses": {"200": {"description": "Saved"}}}},
-    "/channels/reset": {"post": {"summary": "Back to the starting assumptions", "responses": {"200": {"description": "Saved"}}}},
-    "/today": {"put": {"summary": "Move the day the app treats as today (Dec 11 2026 to Jan 1 2027)", "requestBody": {"content": {"application/json": {"example": {"today": "2026-12-14"}}}}, "responses": {"200": {"description": "Moved"}}}},
-    "/reset": {"post": {"summary": "Start over: snapshot day, starting assumptions, no decisions", "responses": {"200": {"description": "Done"}}}},
-    "/health": {"get": {"summary": "200 when data and issues are loaded", "responses": {"200": {"description": "Ready"}, "503": {"description": "Not ready"}}}}
+    "/api/health": {
+      "get": {
+        "summary": "Is it ready? 200 once the data, the cubes and the issues are there",
+        "responses": {
+          "200": {
+            "description": "Ready"
+          },
+          "503": {
+            "description": "Not ready"
+          }
+        },
+        "description": "Docker waits for this."
+      }
+    },
+    "/api/next-lot/{item}": {
+      "get": {
+        "summary": "The in-stock lot of an item that expires next and may still ship (contest task 2)",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "description": "The uid of the item, PART001 to PART016 in the CrunchCo data",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "example": "PART007"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days a lot must still have. Default 21",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "example": "21"
+          },
+          {
+            "name": "qty",
+            "in": "query",
+            "description": "Also list the lots to pick for this many units, oldest first",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "example": "3500"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lot, or lot = null with a message. `skipped` says which older lots were passed over and why"
+          },
+          "400": {
+            "description": "days or qty is not a whole number"
+          },
+          "404": {
+            "description": "No such item"
+          }
+        },
+        "description": "Skips empty lots, expired lots and lots with fewer than `days` days left. A lot with exactly `days` days left still ships."
+      }
+    },
+    "/api/plan": {
+      "get": {
+        "summary": "Lots too old for stores, each with a recommended split, its last day and its money",
+        "responses": {
+          "200": {
+            "description": "lots, decided, channels, doors, drain, totals. A line with askFirst counts as binned until the food bank says yes"
+          }
+        },
+        "description": "Also the decisions in force, the buyers who were asked, the money for each day of waiting, and four ways through today with their price."
+      }
+    },
+    "/api/decisions": {
+      "post": {
+        "summary": "Approve lots",
+        "responses": {
+          "200": {
+            "description": "One entry per lot with the decision id and the SCO issue"
+          },
+          "400": {
+            "description": "The split does not add up, a channel is closed, or the lot is already decided"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "lots": [
+                      "617fcb27-461d-4501-8e32-82b72ba26f21"
+                    ]
+                  }
+                },
+                "own split": {
+                  "value": {
+                    "lot": "617fcb27-461d-4501-8e32-82b72ba26f21",
+                    "split": {
+                      "outlet": 3000,
+                      "foodbank": 3164
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Writes a LotDecision, sets the status of the lot and closes its SCO issue, all or nothing."
+      }
+    },
+    "/api/decisions/undo": {
+      "post": {
+        "summary": "Take decisions back",
+        "responses": {
+          "200": {
+            "description": "Undone"
+          },
+          "404": {
+            "description": "No such decision"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "decisions": [
+                      "LC-..."
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Their SCO issues open again, and the records stay as \"undone\"."
+      }
+    },
+    "/api/decisions/gone": {
+      "post": {
+        "summary": "Tick a lot off the pull sheet when it has left the building, or take the tick back",
+        "responses": {
+          "200": {
+            "description": "Saved"
+          },
+          "404": {
+            "description": "No such decision"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "decision": "LC-...",
+                    "gone": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/doors/{key}": {
+      "get": {
+        "summary": "What one buyer or supplier is asked, and nothing else",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The secret part of their link, from `doors` in /api/plan or `holds` in /api/next-in-line",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Their lines"
+          },
+          "404": {
+            "description": "The link is no longer valid"
+          }
+        },
+        "description": "This is what their own page shows: no costs, no other buyers."
+      },
+      "post": {
+        "summary": "The answer of a buyer or a supplier, line by line",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The secret part of their link",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "asked, accepted and returned units"
+          },
+          "400": {
+            "description": "Not a whole number, too many, too late, or already answered"
+          },
+          "404": {
+            "description": "The link is no longer valid"
+          },
+          "409": {
+            "description": "Somebody else was faster"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "answers": [
+                      {
+                        "decision": "LC-...",
+                        "line": 0,
+                        "asked": 1000,
+                        "units": 400
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "`units` is what they take (or hold back): all, some or 0. Buyers: the rest goes back to Sam and the SCO issue opens again. Suppliers: the purchase order line in SCO gets smaller. All or nothing."
+      }
+    },
+    "/api/holds": {
+      "post": {
+        "summary": "Ask every supplier to hold back what nothing needs",
+        "responses": {
+          "200": {
+            "description": "lines, units and suppliers asked"
+          },
+          "400": {
+            "description": "Nothing left to ask"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "description": "Opens one SCO issue per supplier. No purchase order changes before they answer."
+      }
+    },
+    "/api/holds/undo": {
+      "post": {
+        "summary": "Put the purchase orders back as they were",
+        "responses": {
+          "200": {
+            "description": "How many lines were put back"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/news": {
+      "get": {
+        "summary": "Has anybody answered? Cheap enough to ask every few seconds",
+        "responses": {
+          "200": {
+            "description": "A counter and the last answer"
+          }
+        }
+      }
+    },
+    "/api/lots/{lot}/sco": {
+      "get": {
+        "summary": "What SCO holds about a lot right now",
+        "parameters": [
+          {
+            "name": "lot",
+            "in": "path",
+            "description": "The uid of the lot, from /api/plan",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "example": "617fcb27-461d-4501-8e32-82b72ba26f21"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Records"
+          },
+          "404": {
+            "description": "No such lot"
+          }
+        },
+        "description": "The inventory record, the issue with its action scenarios, every decision and every answer."
+      }
+    },
+    "/api/next-in-line": {
+      "get": {
+        "summary": "Lots that get too old within 7 days, and purchase orders that nothing needs",
+        "responses": {
+          "200": {
+            "description": "lots, buying, holds, short, sellAhead"
+          }
+        },
+        "description": "With the store orders that could take the lots, the suppliers who were asked to hold orders back, the trucks with missing parts, and stock to sell ahead."
+      }
+    },
+    "/api/warehouse": {
+      "get": {
+        "summary": "The warehouse dashboard, read from SCO Business KPIs and analytics cubes (contest tasks 1, 3 and 4)",
+        "responses": {
+          "200": {
+            "description": "KPI values with the two counts behind each percentage, stock by age, expiry by day, overdue trucks, humidity"
+          }
+        },
+        "description": "`kpis` holds the definition and thresholds of each Business KPI, `sources` the cube query behind every chart."
+      }
+    },
+    "/api/reports/{name}": {
+      "get": {
+        "summary": "A report as a CSV file that opens in a spreadsheet",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "plan.csv, pull-sheet.csv, purchase-orders.csv, suppliers.csv or kpis.csv",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "example": "plan.csv"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/csv with a header line"
+          },
+          "404": {
+            "description": "No such report"
+          }
+        },
+        "description": "Names: plan (every old lot, line by line), pull-sheet (what is approved, door by door), purchase-orders (what could be held back), suppliers (on time, overdue, asked, held) and kpis."
+      }
+    },
+    "/api/channels": {
+      "put": {
+        "summary": "Change the price assumptions",
+        "responses": {
+          "200": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "Unknown channel or a number out of range"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "channels": [
+                      {
+                        "uid": "outlet",
+                        "payPercent": 25,
+                        "costEach": 0,
+                        "minDaysLeft": 7,
+                        "weeklyLimit": 1500,
+                        "active": 1,
+                        "bookDays": 0,
+                        "minUnits": 100
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "The plan and the options stored with the SCO issues follow."
+      }
+    },
+    "/api/channels/reset": {
+      "post": {
+        "summary": "Back to the starting assumptions",
+        "responses": {
+          "200": {
+            "description": "Saved"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/today": {
+      "put": {
+        "summary": "Move the day the app treats as today",
+        "responses": {
+          "200": {
+            "description": "Moved"
+          },
+          "400": {
+            "description": "Not a day in that range"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {
+                    "today": "2026-12-14"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "The snapshot covers Dec 11 2026 to Jan 1 2027."
+      }
+    },
+    "/api/reset": {
+      "post": {
+        "summary": "Start over",
+        "responses": {
+          "200": {
+            "description": "Done"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "example": {
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "description": "Back to the first morning: snapshot day, starting assumptions, no decisions, fresh issues."
+      }
+    }
   }
 }

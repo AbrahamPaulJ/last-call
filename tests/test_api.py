@@ -8,7 +8,7 @@ from common import HERE, URL, call, get
 
 NUMBER = (int, float)
 LINE = {"channel": str, "units": int, "by": str, "week": str, "cash": NUMBER}
-PLAN = {"today": str, "storeDays": int, "lots": list, "channels": list, "decided": list, "totals": dict, "messages": list, "doors": list, "news": int, "drain": list}
+PLAN = {"today": str, "storeDays": int, "lots": list, "channels": list, "decided": list, "totals": dict, "messages": list, "doors": list, "news": int, "drain": list, "choices": list, "sco": dict}
 LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "category": str, "units": int, "cost": NUMBER, "unitCost": NUMBER, "expires": str,
        "daysLeft": int, "lines": list, "actBy": str, "cash": NUMBER, "summary": str, "why": str, "options": list, "askFirst": bool, "placed": int, "back": bool}
 CHANNEL = {"uid": str, "name": str, "payPercent": NUMBER, "costEach": NUMBER, "minDaysLeft": (int, type(None)),
@@ -21,7 +21,8 @@ NEXT_LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "units": int
 BUYING = {"item": str, "name": str, "stock": int, "inTransit": int, "onOrder": int, "need": int, "canHold": int, "holdCost": NUMBER}
 WAREHOUSE = {"today": str, "tooOld": dict, "toDecide": dict, "tooOldByItem": list, "lateOrders": dict, "lateByStore": list, "revenue": dict,
              "revenueByBasket": list, "onTime": dict, "onTimeBySupplier": list, "asRequested": dict, "asRequestedBySupplier": list,
-             "overdue": list, "damp": dict, "spells": list, "humidity": list, "cookieLots": dict, "items": list}
+             "overdue": list, "damp": dict, "spells": list, "humidity": list, "cookieLots": dict, "items": list, "kpis": list, "sources": dict,
+             "stockByAge": list, "expiryByDay": list, "ordersByState": list, "overdueLines": list}
 
 
 class Shape(unittest.TestCase):
@@ -58,6 +59,17 @@ class Shape(unittest.TestCase):
     def test_warehouse(self):
         answer = get("/warehouse")
         self.has(answer, WAREHOUSE, "warehouse")
+        for kpi in answer["kpis"]:  # SCO's own definition, with the value the page shows
+            self.has(kpi, {"name": str, "label": str, "description": str, "deepseeKpiSpec": dict, "field": str, "value": NUMBER}, kpi.get("name"))
+            self.assertEqual(kpi["value"], answer[kpi["field"]]["value"])
+        for field in ("stockByAge", "expiryByDay", "ordersByState"):
+            self.assertIn("mdx", answer["sources"][field])
+            self.assertIn(answer["sources"][field]["cube"], answer["sources"][field]["mdx"])
+        old = sum(r["units"] for r in answer["stockByAge"] if r["label"] in ("Expired", "TooOld"))
+        self.assertEqual((old, sum(r["units"] for r in answer["stockByAge"])), (answer["tooOld"]["part"], answer["tooOld"]["whole"]))
+        self.assertEqual(sum(r["units"] for r in answer["expiryByDay"]), answer["tooOld"]["whole"])
+        self.assertEqual(next(r["orders"] for r in answer["ordersByState"] if r["label"] == "Late"), answer["lateOrders"]["value"])
+        self.assertEqual(len({r["shipment"] for r in answer["overdueLines"]}), sum(o["shipments"] for o in answer["overdue"]))
         for name in ("onTimeBySupplier", "asRequestedBySupplier"):
             for supplier in answer[name]:
                 self.has(supplier, {"label": str, "value": NUMBER, "part": NUMBER, "whole": NUMBER}, name)
