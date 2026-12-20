@@ -84,7 +84,7 @@ function sheet(p) {
     morning: [`${usd(t.goodButTooOld.cost)} too old for stores`, !!state.seen.decide || p.decided.length > 0],
     decide: due.length ? [`${s(due.length, 'lot')} due today`, false, 'hot'] : [p.lots.length ? `${s(p.lots.length, 'lot')} can wait` : 'every lot has a place', true],
     ask: cameBack.length ? [`${n(sum(cameBack, 'units'))} units came back`, false, 'hot'] : waits ? [`${n(waits)} units wait for a yes`, false] : yes ? [`${n(yes)} units agreed`, true] : ['nobody asked yet', false],
-    load: p.decided.length ? [toMove ? `${s(toMove, 'lot')} to move${moved ? `, ${moved} gone` : ''}` : `all ${moved} gone`, !toMove] : ['nothing approved yet', false],
+    load: p.decided.length ? [toMove ? `${s(toMove, 'load')} to move${moved ? `, ${moved} gone` : ''}` : `all ${moved} gone`, !toMove] : ['nothing approved yet', false],
     next: !d ? ['', false] : d.holds.some(h => h.waiting) ? [`${s(d.holds.filter(h => h.waiting).length, 'supplier')} to answer`, false] : d.holds.length ? [`${usd(sum(d.holds, 'heldValue'))} held back`, true] : [`${usd(sum(d.buying, 'holdCost'))} to hold back`, false],
     warehouse: !wh ? ['', false] : [alarms ? `${alarms} over the line${watch ? `, ${watch} to watch` : ''}` : 'all under the line', !!state.seen.warehouse && state.tab !== 'warehouse'],
     close: [`report, then ${nice(w.until)}`, false]
@@ -391,7 +391,7 @@ function renderDecide(p) {
     due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : '');
   stairs(p);
   dayPanel(p);
-  $('#dfoot').innerHTML = foot('decide', !due.length, due.length ? '' : p.decided.length ? `${s(p.decided.length, 'lot')} approved. Now the buyers have to say yes.` : '');
+  $('#dfoot').innerHTML = foot('decide', !due.length, due.length ? '' : p.decided.length ? `${s(new Set(p.decided.map(x => x.lot)).size, 'lot')} approved. Now the buyers have to say yes.` : '');
 }
 
 /* ---------- 3 Ask: each buyer has a page of their own. Sam sends one link and watches the answer come in. ---------- */
@@ -468,13 +468,13 @@ function dayReport(p, d, w) {
     <p><b>${usd(t.goodButTooOld.cost)}</b> of stock is still good but too old for stores: ${n(t.goodButTooOld.units)} units in ${s(t.goodButTooOld.lots, 'lot')}. Another ${n(t.expired.units)} units are past their date.</p>
     ${p.lots.length ? table([['Way through the day'], ['Money', 1], ['Sold', 1], ['Given away', 1], ['Binned', 1]], p.choices.map(c => [name[c.key], usd(c.cash), n(c.sold), n(c.given), n(c.binned)])) : ''}
     <h2>2. Decided</h2>
-    <p>${s(p.decided.length, 'lot')} approved, ${back(t.decidedCash)} if every buyer says yes, ${usd(t.agreedCash)} agreed so far. ${s(p.lots.length, 'lot')} still open${p.lots.length && t.wait.cash > 0.5 ? `: ${usd(t.wait.cash)} of the plan is gone by ${nice(t.wait.until)} if they wait` : ''}.</p>
+    <p>${s(new Set(p.decided.map(x => x.lot)).size, 'lot')} approved, ${back(t.decidedCash)} if every buyer says yes, ${usd(t.agreedCash)} agreed so far. ${s(p.lots.length, 'lot')} still open${p.lots.length && t.wait.cash > 0.5 ? `: ${usd(t.wait.cash)} of the plan is gone by ${nice(t.wait.until)} if they wait` : ''}.</p>
     ${p.decided.length ? table([['Lot'], ['Item'], ['Where it goes'], ['Money', 1], ['State']], p.decided.map(x => [esc(x.lotNumber), esc(x.name), esc(x.summary), usd(Number(x.cash)), x.status === 'gone' ? 'has left' : 'approved'])) : ''}
     ${p.lots.length ? `<h3>Still open, by the day they must be decided</h3>${table([['Decide by'], ['Lots', 1], ['Units', 1], ['The plan gets', 1]], [...new Set(p.lots.map(l => l.actBy))].sort().map(day => { const mine = openOn(p, day); return [nice(day), n(mine.length), n(sum(mine, 'units')), usd(round(sum(mine, 'cash')))]; }))}` : ''}
     <h2>3. Asked</h2>
     ${table([['Who'], ['Units agreed', 1], ['Money agreed', 1], ['Units waiting', 1]], p.doors.map(x => [`The ${them(x.channel)}`, n(x.agreed.units), usd(x.agreed.cash), n(x.waiting.units)]))}
     <h2>4. Loaded</h2>
-    <p>${p.decided.length ? `${n(p.decided.filter(x => x.status === 'gone').length)} of ${s(p.decided.length, 'approved lot')} ticked off as gone. The pull sheet for the floor prints from step 4.` : 'Nothing is approved, so nothing was loaded.'}</p>
+    <p>${p.decided.length ? `${n(p.decided.filter(x => x.status === 'gone').length)} of ${s(p.decided.length, 'approved load')} ticked off as gone. The pull sheet for the floor prints from step 4.` : 'Nothing is approved, so nothing was loaded.'}</p>
     ${d ? `<h2>5. The next wave</h2><p>${usd(sum(d.buying, 'holdCost'))} of goods are on purchase orders that nothing needs before ${nice(plus(d.until, 1))}. ${d.holds.length ? `${s(d.holds.length, 'supplier')} asked, ${usd(sum(d.holds, 'heldValue'))} held back so far.` : 'No supplier has been asked yet.'} ${n(sum(d.lots, 'units'))} more units get too old for stores within 7 days.</p>
       ${table([['Item'], ['Good stock', 1], ['On the road', 1], ['Needed', 1], ['Ordered, not shipped', 1], ['Could be held back', 1], ['At cost', 1]], d.buying.filter(b => b.canHold).map(b => [esc(b.name), n(b.stock), n(b.inTransit), n(b.need), n(b.onOrder), n(b.canHold), usd(b.holdCost)]))}` : ''}
     ${w ? `<h2>6. The round</h2>${table([['SCO Business KPI'], ['Value', 1], ['Watching from', 1], ['Warning from', 1], ['State']], w.kpis.map(k => [esc(k.label), k.deepseeKpiSpec.valueType === 'percentage' && k.whole ? pct(k).toFixed(1) + '%' : k.field === 'revenue' ? usd(k.value) : n(k.value), has(k.watchingThreshold) ? n(k.watchingThreshold) : '', has(k.warningThreshold) ? n(k.warningThreshold) : '', level(k).text.split(':')[0]]))}
@@ -761,10 +761,10 @@ function renderClose(p) {
   const t = p.totals, w = t.wait, d = state.line, moved = p.decided.filter(x => x.status === 'gone').length;
   const waits = sum(p.doors.map(x => x.waiting), 'units'), yes = sum(p.doors.map(x => x.agreed), 'units');
   const rows = [
-    ['Approved', s(p.decided.length, 'lot'), p.decided.length ? `${back(t.decidedCash)} if they all say yes` : 'nothing yet', 'decide'],
+    ['Approved', s(new Set(p.decided.map(x => x.lot)).size, 'lot'), p.decided.length ? `${back(t.decidedCash)} if they all say yes` : 'nothing yet', 'decide'],
     ['Still open', s(p.lots.length, 'lot'), p.lots.length && w.cash > 0.5 ? `<span class="hot num">${usd(w.cash)}</span> of the plan is gone by ${weekday(w.until)}` : p.lots.length ? `they can wait until ${weekday(w.until)}` : 'every lot has a place to go', 'decide'],
     ['Buyers', yes ? `${n(yes)} units agreed` : 'no yes so far', waits ? `${n(waits)} units still wait for an answer` : yes ? `${usd(t.agreedCash)} agreed` : 'nobody was asked', 'ask'],
-    ['Left the building', `${n(moved)} of ${s(p.decided.length, 'lot')}`, p.decided.some(x => x.late) ? '<span class="hot">some should have left already</span>' : '', 'load'],
+    ['Left the building', `${n(moved)} of ${s(p.decided.length, 'load')}`, p.decided.some(x => x.late) ? '<span class="hot">some should have left already</span>' : '', 'load'],
     ['Suppliers', d ? (d.holds.length ? `${usd(sum(d.holds, 'heldValue'))} held back` : 'not asked') : '', d ? (d.holds.length ? `of ${usd(sum(d.holds, 'askedValue'))} asked` : `${usd(sum(d.buying, 'holdCost'))} could be held back`) : '', 'next'],
     ['SCO issues', `${n(p.sco.closed)} closed`, `${n(p.sco.open)} still open`, 'warehouse']];
   stage('close', `<div class="stage"><header class="shd">${head('close', `Close ${weekday(p.today)}`, 'The day on one page, the files to take away, and then the next working day.')}</header>
