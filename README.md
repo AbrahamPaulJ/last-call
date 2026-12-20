@@ -157,8 +157,10 @@ compares with what the class makes.
 
 **For a BI tool.** Three read-only SQL views use the same rule functions as the cubes: `LastCall_BI.Shipments` (one row per supply shipment: on
 time or late against both dates, overdue, days late), `LastCall_BI.Lots` and `LastCall_BI.StoreOrders`. They also come as plain CSV tables from
-`/lastcall/api/reports/shipments.csv`, `lots.csv` and `store-orders.csv`. [docker-compose.bi.yml](docker-compose.bi.yml) opens the SQL port for ODBC.
-A test counts the three tables against the KPIs.
+`/lastcall/api/reports/shipments.csv`, `lots.csv` and `store-orders.csv`. For ODBC or JDBC, [docker-compose.bi.yml](docker-compose.bi.yml) opens the
+SQL port on `localhost:51972` (namespace `SC`), and the login `lastcall_bi` / `last-call-reads` may SELECT from these three views and nothing else.
+It is a demo login like the image's own. Tests count the three tables against the KPIs and log in as that reader through the SQL port: SCO's
+tables, updates and deletes are refused.
 
 **How fast.** On our machine (the 16 GB laptop from the Install table), 20 calls each from the same computer, Dec 21:
 
@@ -242,7 +244,7 @@ app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
 docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 ```
 
-80 tests, about a minute and a half. They start the app over, so your clicks are lost.
+81 tests, about a minute and a half. They start the app over, so your clicks are lost.
 
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
@@ -250,6 +252,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 - [test_holds.py](tests/test_holds.py) plays the suppliers, and checks with separate code that nothing we need is held back.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
 - [test_reports.py](tests/test_reports.py) adds every CSV file up against the plan and the KPIs, checks the four ways through the day, and that the count of open SCO issues moves with every decision.
+- [test_bi.py](tests/test_bi.py) logs in as the BI reader through the SQL port, compares the three views with the page, and checks that everything else is refused.
 - [test_docs.py](tests/test_docs.py) checks that the API page describes every route of the class, that its examples answer, that it loads nothing from another host, and that a second REST class gets its page the same way.
 - [test_readme.py](tests/test_readme.py) reads the money, stock and order figures on this page back from the running app.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).

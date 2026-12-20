@@ -334,6 +334,32 @@ ClassMethod GrantTables() As %Status
     // our own SQL functions: DaysLeft, Overdue and so on
     set grant = ##class(%SQL.Statement).%ExecDirect(, "GRANT EXECUTE ON SCHEMA LastCall TO LastCall")
     if grant.%SQLCODE < 0 set sc = $$$ADDSC(sc, $$$ERROR($$$SQLCode, grant.%SQLCODE, grant.%Message))
+    quit $$$ADDSC(sc, ..BiReader())
+}
+
+/// Login of the BI reader. It is a demo login like the image's own SuperUser / SYS: change it before real use.
+Parameter BIUSER = "lastcall_bi";
+
+Parameter BIPASSWORD = "last-call-reads";
+
+/// A user for Power BI or Tableau over ODBC or JDBC. SQL lets it SELECT from the three views in LastCall_BI and
+/// nothing else: no SCO table, no insert, update or delete, no stored procedure.
+ClassMethod BiReader() As %Status
+{
+    set sc = $$$OK, here = $namespace
+    try {
+        new $namespace
+        set $namespace = "%SYS"
+        if '##class(Security.Roles).Exists("LastCall_Reader") {
+            $$$ThrowOnError(##class(Security.Roles).Create("LastCall_Reader", "Reads the Last Call views for a BI tool", "%DB_SC:R,%DB_SCSECONDARY:R,%Service_SQL:U"))
+        }
+        if '##class(Security.Users).Exists(..#BIUSER) {
+            $$$ThrowOnError(##class(Security.Users).Create(..#BIUSER, "LastCall_Reader", ..#BIPASSWORD, "Last Call, read-only for a BI tool", here))
+        }
+        set $namespace = here
+        set grant = ##class(%SQL.Statement).%ExecDirect(, "GRANT SELECT ON LastCall_BI.Shipments, LastCall_BI.Lots, LastCall_BI.StoreOrders TO LastCall_Reader")
+        if grant.%SQLCODE < 0 $$$ThrowStatus($$$ERROR($$$SQLCode, grant.%SQLCODE, grant.%Message))
+    } catch ex { set sc = ex.AsStatus() }
     quit sc
 }
 
