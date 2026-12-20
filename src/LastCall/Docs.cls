@@ -157,8 +157,10 @@ XData Page [ MimeType = text/html ]
     #list small { grid-column:2; color:var(--soft); font-size:13px }
     .verb { justify-self:end; font:700 13px var(--mono); letter-spacing:.04em }
     .get { color:var(--safe) } .post, .put, .delete, .patch { color:var(--open) }
-    #one { position:sticky; top:0; min-width:0; padding:14px 0 0; max-height:100vh; overflow:auto }
-    #one h2 { margin:0 0 4px; font:700 30px/1 var(--cond); font-stretch:75%; text-transform:uppercase; overflow-wrap:anywhere }
+    #one { min-width:0; padding:10px 0 0 }
+    @media (min-width:900px) { body { height:100vh; display:flex; flex-direction:column } main { flex:1; min-height:0; padding-bottom:0 } #list, #one { max-height:100%; overflow:auto; padding-bottom:30px } }
+    #one h2 { margin:0 0 6px; font:700 22px/1.2 var(--mono); overflow-wrap:anywhere }
+    #one h2 .verb { font-size:15px; margin-right:6px }
     #one p { margin:0 0 8px; color:var(--soft) }
     label { display:grid; grid-template-columns:minmax(90px,150px) minmax(0,1fr); gap:2px 12px; align-items:center; margin:8px 0; font:14px var(--mono) }
     label span { grid-column:2; font:13px/1.35 "Segoe UI",system-ui,sans-serif; color:var(--soft) }
@@ -175,7 +177,7 @@ XData Page [ MimeType = text/html ]
     dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 14px; margin:8px 0; font-size:14px }
     dt { font:700 13px var(--mono) } dd { margin:0; color:var(--soft) }
     :focus-visible { outline:3px solid var(--ink); outline-offset:2px }
-    @media (max-width:899px) { main { grid-template-columns:minmax(0,1fr) } #one { position:static; max-height:none; order:-1; border-bottom:4px solid var(--ink); padding-bottom:18px; margin-bottom:10px } header { grid-template-columns:minmax(0,1fr) } .meta { grid-row:auto; grid-column:1 } }
+    @media (max-width:899px) { main { grid-template-columns:minmax(0,1fr) } #one { order:-1; border-bottom:4px solid var(--ink); padding-bottom:18px; margin-bottom:10px } header { grid-template-columns:minmax(0,1fr) } .meta { grid-row:auto; grid-column:1 } }
   </style>
   </head>
   <body>
@@ -198,7 +200,7 @@ XData Page [ MimeType = text/html ]
     const ops = [];
     for (const [path, verbs] of Object.entries(spec.paths)) for (const [verb, op] of Object.entries(verbs)) ops.push({ path, verb, op });
     $('#version').textContent += ', ' + ops.length + ' routes, made from the REST class';
-    let now = 0, shown = ops;
+    let now = Math.max(0, ops.findIndex(o => (o.op.parameters || []).some(p => p.example))), shown = ops;
 
     const paint = text => esc(text).replace(/(&quot;(?:[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\b/g,
       (m, str, colon, lit) => (str ? '<span class="' + (colon ? 'k' : 's') + '">' + str + '</span>' + (colon || '') : '<span class="n">' + lit + '</span>'));
