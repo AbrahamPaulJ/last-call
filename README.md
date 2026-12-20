@@ -198,7 +198,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Online Demo | https://last-call.longtail-apps.workers.dev/ no credentials needed, one private SCO container per visitor | + |
 | Implement an InterSystems Community Idea | | |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
-| Complete the Survey | | |
+| Complete the Survey | Submitted on Dec 21, 2026 | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
 | Video | | |
