@@ -1,6 +1,6 @@
 {
   "openapi": "3.0.3",
-  "info": {"title": "Last Call", "version": "1.0.0", "description": "What to do with stock that can no longer ship to stores. Runs on InterSystems Supply Chain Orchestrator."},
+  "info": {"title": "Last Call", "version": "1.1.0", "description": "What to do with stock that can no longer ship to stores. Runs on InterSystems Supply Chain Orchestrator."},
   "servers": [{"url": "/lastcall/api"}],
   "paths": {
     "/next-lot/{item}": {"get": {"summary": "The in-stock lot of an item that expires next and may still ship", "description": "Skips empty lots, expired lots and lots with fewer than `days` days left. A lot with exactly `days` days left still ships.", "parameters": [
@@ -14,6 +14,12 @@
       "responses": {"200": {"description": "One entry per lot with the decision id and the SCO issue"}, "400": {"description": "The split does not add up, a channel is closed, or the lot is already decided"}}}},
     "/decisions/undo": {"post": {"summary": "Take decisions back and open their SCO issues again", "requestBody": {"content": {"application/json": {"example": {"decisions": ["LC-..."]}}}}, "responses": {"200": {"description": "Undone"}, "404": {"description": "No such decision"}}}},
     "/decisions/gone": {"post": {"summary": "Tick a lot off the pull sheet", "requestBody": {"content": {"application/json": {"example": {"decision": "LC-...", "gone": true}}}}, "responses": {"200": {"description": "Saved"}}}},
+    "/doors/{key}": {
+      "get": {"summary": "What one buyer or supplier is asked, and nothing else", "parameters": [{"name": "key", "in": "path", "required": true, "schema": {"type": "string"}, "description": "The secret part of their link, from `doors` in /plan or `holds` in /next-in-line"}], "responses": {"200": {"description": "Their lines"}, "404": {"description": "The link is no longer valid"}}},
+      "post": {"summary": "Their answer, line by line", "description": "`units` is what they take (or hold back): all, some or 0. Buyers: the rest goes back to Sam and the SCO issue opens again. Suppliers: the purchase order line in SCO gets smaller. All or nothing.", "parameters": [{"name": "key", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"content": {"application/json": {"example": {"answers": [{"decision": "LC-...", "line": 0, "asked": 1000, "units": 400}]}}}}, "responses": {"200": {"description": "asked, accepted and returned units"}, "400": {"description": "Not a whole number, too many, too late, or already answered"}, "404": {"description": "The link is no longer valid"}, "409": {"description": "Somebody else was faster"}}}},
+    "/holds": {"post": {"summary": "Ask every supplier to hold back what nothing needs", "description": "Opens one SCO issue per supplier. No purchase order changes before they answer.", "responses": {"200": {"description": "lines, units and suppliers asked"}, "400": {"description": "Nothing left to ask"}}}},
+    "/holds/undo": {"post": {"summary": "Put the purchase orders back as they were", "responses": {"200": {"description": "How many lines were put back"}}}},
+    "/news": {"get": {"summary": "Has anybody answered? Cheap enough to ask every few seconds", "responses": {"200": {"description": "A counter and the last answer"}}}},
     "/lots/{lot}/sco": {"get": {"summary": "What SCO holds about a lot: inventory record, issue, action scenarios, decisions", "parameters": [{"name": "lot", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Records"}, "404": {"description": "No such lot"}}}},
     "/next-in-line": {"get": {"summary": "Lots that get too old within 7 days, store orders that could take them, purchase orders that could be held back, trucks with the missing parts, and stock to sell ahead", "responses": {"200": {"description": "Report"}}}},
     "/warehouse": {"get": {"summary": "The warehouse dashboard, read from SCO Business KPIs", "responses": {"200": {"description": "KPI values"}}}},

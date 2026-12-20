@@ -420,7 +420,8 @@ async function renderNext() {
   $('#main').innerHTML = `
     <section class="say"><div class="claim"><p class="eyebrow">The next 7 days, before a lot lands on the Last call list</p>
       <h1><span class="big num">${n(sum(d.lots, 'units'))}</span><span class="l2">more units get too old for stores</span><span class="l3">Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now.</span></h1></div>
-      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. ${hold > 0.5 ? '<br><button type="button" class="main" data-act="askholds">Ask the suppliers to hold it back</button>' : ''}</li>
+      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. ${d.holds.some(h => h.waiting) ? `<br><a class="button" href="#held" data-act="toheld">See who has answered</a>` : hold > 0.5 ? `<br><button type="button" class="main" data-act="askholds">${d.holds.length ? 'Ask others for the rest' : 'Ask the suppliers to hold it back'}</button>` : ''}</li>
+        ${sum(d.holds, 'heldValue') ? `<li><b class="num huge safeText">${usd(sum(d.holds, 'heldValue'))}</b> held back by ${s(d.holds.filter(h => h.held).length, 'supplier')}. Their purchase orders in SCO are smaller now.</li>` : ''}
         <li>The rest joins the Last call list, because we hold far more than stores have ordered. Store orders are packed in order of ship day, oldest stock first.</li></ul></section>
     <section class="stairsish" aria-label="Lots by their last day to ship to a store">
       <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins Last call the next day</span></p>
@@ -527,7 +528,7 @@ async function load() {
     $('#restart').hidden = p.today === SNAPSHOT && !p.decided.length;
     if (p.today === SNAPSHOT) state.gone = [];
     sessionStorage.gone = JSON.stringify(state.gone);
-    if (state.tab !== was || state.tab !== 'lastcall') $('#main').innerHTML = '';
+    if (state.tab !== was) $('#main').innerHTML = '';
     if (state.tab === 'lastcall') { renderLastCall(); background(p.today); }
     else if (state.tab === 'next') await renderNext();
     else await renderWarehouse();
@@ -600,7 +601,7 @@ async function listen() {
   if (news.count === seen || state.busy || state.editing || state.plan !== p) return;
   await load();
   const maker = state.line?.holds.find(h => 'supplier:' + h.supplier === news.channel);
-  if (maker) toast(`${maker.name} holds back ${n(news.accepted)} of ${n(news.asked)} units.`);
+  if (maker) toast(news.accepted ? `${maker.name} holds back ${n(news.accepted)} of ${n(news.asked)} units.` : `${maker.name} says it is too late.`);
   else if (news.asked && !news.channel.startsWith('supplier')) toast(`The ${them(news.channel)} takes ${news.accepted === news.asked ? `all ${n(news.asked)}` : `${n(news.accepted)} of ${n(news.asked)}`} units.${news.returned ? ` ${n(news.returned)} came back to you.` : ''}`);
 }
 
@@ -630,6 +631,7 @@ const acts = {
     toast(`${s(r.suppliers, 'supplier')} asked to hold back ${n(r.units)} units. ${s(r.suppliers, 'SCO issue')} opened.`);
     $('#held')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
   }),
+  toheld: () => $('#held')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }),
   undoholds: () => run(async () => { await api('POST', 'holds/undo', {}); await load(); toast('The purchase orders are as they were.'); }),
   approveback: () => run(() => approve({ lots: state.plan.lots.filter(l => l.back).map(l => l.lot) }, many)),
   copy: async b => {

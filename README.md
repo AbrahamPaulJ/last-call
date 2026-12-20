@@ -4,8 +4,10 @@
 at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
 waiting costs: **about $10,700 is gone by Monday**, if a local grocer pays 20% of cost and takes it the same day. Both are
 [our assumptions](#what-is-data-and-what-is-an-assumption); if the grocer needs a day's notice it is $1,526. Sam
-approves or changes it, InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue, and Undo takes it back.
-A second page shows what gets too old next. The third is the contest dashboard.
+approves or changes it, and InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue. Then **the grocer and the food
+bank answer on a page of their own**: all, some or none. What they leave comes back to Sam with the next best plan, and money counts as agreed only
+after a yes. A second page stops the next wave: $449,985 is on order that nothing needs before February, and each supplier is asked, on their own
+page, to hold it back. The third page is the contest dashboard.
 
 ```bash
 git clone https://github.com/AbrahamPaulJ/last-call.git
@@ -22,14 +24,15 @@ Then open **http://localhost:52773/lastcall/** (with the slash at the end). No l
 1. **Read the left side.** The big number is what the plan loses if nothing happens before Monday. Each bar below it is a working day:
    its length is the money the plan still gets if Sam waits until that day, and the yellow end goes that night.
 2. **Look at the right side.** Today's load, door by door. One block is 100 units.
-3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot. Then copy the offer for the grocer
-   and the pickup request for the food bank. The app sends nothing itself.
-4. **Press "Undo"** at the bottom, or "Undo all 37" in the pull sheet further down. The same SCO issues open again and the lots get their old status back.
+3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot.
+4. **Now be the grocer.** Press "Open their page" and put it beside Sam's page. Take everything, but type 0 for a few lines, and send it. Sam's page
+   hears it within a few seconds: what they took is agreed, what they left came back, and the same SCO issues are open again. Press "Approve the new plan".
 5. **Press a lot's name** for the reason, the split and "See it in SCO": the inventory record, the issue, the decision and the options SCO stored.
-   "Change the split" counts the money while you type.
+   "Change the split" counts the money while you type. "Undo" takes one decision back, "Undo all 37" in the pull sheet takes all of them.
 6. **Press "Go to Mon Dec 14"** and see what Friday cost.
-7. **Open "Next in line".** Lots that cross the 21-day line this week, 36,547 units to sell ahead by early January, $449,985 of goods on order that nothing
-   needs before February, and the trucks to call about.
+7. **Open "Next in line"** and press "Ask the suppliers to hold it back". Six suppliers get a page each, and SCO keeps one issue open per supplier until they
+   answer. Say yes as one of them: their purchase orders in SCO get smaller. Undo puts them back. The page also shows the lots that cross the 21-day line
+   this week, 36,547 units to sell ahead by early January, $449,985 of goods on order that nothing needs, and the trucks to call about.
 8. **Open "Warehouse".** Late suppliers, late orders, revenue, humidity, and the next lot to pick.
 
 "Start over" at the top right puts everything back.
@@ -91,11 +94,18 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
     Embedded Python planner < BPL issue analysis: names the lot, stores the options as action scenarios
              |
         Sam approves > SC.Data.LotDecision + lot status + issue closed (one transaction) > Undo reverses all three
+             |
+   the buyer answers on their page > SC.Data.DoorAnswer > took it: agreed
+                                                        > left it: the same issue opens again > planner: next best door
 ```
 
 - **The planner** is [plain Python](python/lastcall/planner.py) that runs inside IRIS. The grocer and the food bank take nothing on a weekend or a holiday. A lot makes one
   trip to a door, and none for fewer than 100 units. For every item it tries every way to spread the lots over the weeks and takes the one that sells
   most. What nobody pays for goes to the food bank while there is time. Every lot has its reason in one or two sentences.
+- **The answers.** Everybody outside gets a link with a key nobody can guess, and sees only their own lines: no costs, no other buyers. A buyer who takes
+  less than offered is not offered more of that item. An answer counts once, and not after its day has passed. "Start over" makes old links worthless.
+- **Purchase orders.** Suppliers are asked about the latest deliveries first. A yes lowers the line and the order value in SCO and
+  [OrderHold](src/SC/Data/OrderHold.cls) keeps the old numbers for Undo. A test works out the need again from the raw files: what is left on order covers it.
 - **Issues** are SCO's own: opened by the KPI, closed through SCO, and closed by SCO itself when a lot no longer matches.
 - **Undo never deletes a decision**, it marks it "undone". Only "Start over" and a new install clear them.
 - **Next in line** adds all open store orders to the whole demand plan up to Jan 31, which overstates the need on purpose. Stock counts
@@ -135,7 +145,7 @@ zpm "load /path/to/last-call"
 do ##class(LastCall.Setup).InstallFromPackage()
 ```
 
-The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.0.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
+The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.1.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
 quantities already in SCO stay as they are; empty cost, value and lot number fields are filled. The setup restarts SCO's production and lets it analyse
 one issue a second instead of one every 30 seconds. Only an empty SCO gets the CrunchCo files. The weather comes from Open-Meteo, for the week of the
 app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
@@ -146,10 +156,12 @@ app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
 docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 ```
 
-53 tests, under a minute. They start the app over, so your clicks are lost.
+66 tests, a bit over a minute. They start the app over, so your clicks are lost.
 
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.
+- [test_handshake.py](tests/test_handshake.py) plays a grocer and a food bank who say yes, take half, refuse everything, answer twice, answer too late or use a wrong link. After every answer all units must still add up.
+- [test_holds.py](tests/test_holds.py) plays the suppliers, and checks with separate code that nothing we need is held back.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
 - [test_readme.py](tests/test_readme.py) reads the money, stock and order figures on this page back from the running app.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).
@@ -159,13 +171,15 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 - One warehouse, one stock count. Nothing is known about sales after Dec 11, also when you look at Monday.
 - Approving does not lower the stock in SCO. A lot is marked with its way out, and the next-lot API no longer offers it. Taking it off the books is left to the real stock count.
 - The weekly limits are per item. Truck size and driver are not planned. On Friday the plan needs the grocer to take 11,480 units the same day.
-- "Approved" means Sam has decided. Nobody outside has said yes yet.
+- "Approved" means Sam has decided, "agreed" means the buyer said yes on their page. The app sends no mail: Sam sends the links.
+- The buyers' prices are ours until they answer. They can say how many, not for how much.
+- We count no cancellation fee for orders that suppliers hold back. The files do not mention one.
 
 ## Bonuses
 
 | Bonus Title | Proof | Added |
 |---|---|---|
-| Build Your Own Dataset | New SCO tables the app runs on: [HumidityReading](src/SC/Data/HumidityReading.cls) (filled from [recorded weather](weather/recorded.json)), [DampSpell](src/SC/Data/DampSpell.cls), [DisposalChannel](src/SC/Data/DisposalChannel.cls), [LotDecision](src/SC/Data/LotDecision.cls) | + |
+| Build Your Own Dataset | New SCO tables the app runs on: [HumidityReading](src/SC/Data/HumidityReading.cls) (filled from [recorded weather](weather/recorded.json)), [DampSpell](src/SC/Data/DampSpell.cls), [DisposalChannel](src/SC/Data/DisposalChannel.cls), [LotDecision](src/SC/Data/LotDecision.cls), [DoorAnswer](src/SC/Data/DoorAnswer.cls), [OrderHold](src/SC/Data/OrderHold.cls) | + |
 | Business Intelligence Visualization | | |
 | Embedded Python | [planner.py](python/lastcall/planner.py), [service.py](python/lastcall/service.py), [load_data.py](python/lastcall/load_data.py), called from [Planner.cls](src/LastCall/Planner.cls) | + |
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |

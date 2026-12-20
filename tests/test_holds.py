@@ -61,7 +61,7 @@ class Holds(unittest.TestCase):
         orders = {r["ID"]: r for r in rows("salesOrders") if r["Status"] in ("Open", "PartialShip")}
         for r in rows("salesOrderLines"):
             if r["OrderId"] in orders:
-                owed, when = float(r["Quantity"]) - shipped[r["ID"]], day(orders[r["OrderId"]]["RequestedShipDate"])
+                owed, when = float(r["Quantity"]) - shipped[r["ID"]], day(orders[r["OrderId"]]["RequestShipDate"])
                 for item, n in bom[r["ProductId"]].items():
                     if owed > 0:
                         need[item][min(max(when, TODAY), UNTIL)] += owed * n
