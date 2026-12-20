@@ -60,23 +60,25 @@ function say(p) {
   const lost = sum(state.gone, 'cash'), lostUnits = sum(state.gone, 'units'), hot = p.lots.length && w.cash > 0.5;
   const waits = p.doors.some(d => d.waiting.lines), yes = p.doors.some(d => d.agreed.lines);
   const head = hot
-    ? `<span class="big hot num" id="bignum"></span><span class="l2">gone by ${weekday(w.until)}</span><span class="l3">unless ${due.length === 1 ? 'this lot is' : `these ${n(due.length)} lots are`} dealt with today.</span>`
+    ? `<span class="big num" id="bignum"></span><span class="l2 fact">of stock too old for stores</span><span class="l3">${n(t.goodButTooOld.units)} units, none past their date, at what they cost us.</span>
+      <span class="soon"><b class="hot num" id="lostnum"></b> gone by ${weekday(w.until)}</span><span class="l3">unless ${due.length === 1 ? 'this lot is' : `these ${n(due.length)} lots are`} dealt with today.</span>`
     : `<span class="big safe num" id="bignum"></span><span class="l2">${yes && !waits ? 'agreed' : 'approved in time'}</span><span class="l3">${waits ? `${usd(t.agreedCash)} agreed so far. ` : ''}${p.lots.length ? `${s(p.lots.length, 'lot')} can wait until ${weekday(w.until)}.` : 'Every lot has a place to go.'}</span>`;
   const low = w.range[0], high = w.range.at(-1), whole = t.waiting.cash + t.decidedCash;
-  const notice = hot && grocer.bookDays === 0 ? `<br><b class="num">${usd(Math.max(0, t.notice.wait))}</b> if the grocer needs a day's notice.` : '';
-  const estimate = `<div class="est"><p>${hot ? `Our estimate: <b class="num">${usd(low.cash)} to ${usd(high.cash)}</b>, as the grocer pays ${low.payPercent} to ${high.payPercent}% of cost.${notice}` : `${yes && !waits ? 'They said yes.' : 'Our estimate, until they say yes.'} The whole plan is ${usd(whole)}.`}</p>
-      <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <a href="#prices" data-act="toprices">Change the assumptions</a></p></details></div>`;
+  const notice = hot && grocer.bookDays === 0 ? ` <b class="num">${usd(Math.max(0, t.notice.wait))}</b> if the grocer needs a day's notice.` : '';
+  const estimate = `<div class="est"><p>${hot ? `Our estimate, between <b class="num">${usd(low.cash)} and ${usd(high.cash)}</b>.${notice}` : `${yes && !waits ? 'They said yes.' : 'Our estimate, until they say yes.'} The whole plan is ${usd(whole)}.`}</p>
+      <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us; the range is for ${low.payPercent} to ${high.payPercent}%. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <a href="#prices" data-act="toprices">Change the assumptions</a></p></details></div>`;
   $('#say').innerHTML = `
     <p class="eyebrow">${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
     <h1>${head}</h1>
-    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}${hot && sum(due, 'cash') - w.cash > 0.5 ? `. On ${weekday(w.until)} about ${usd(sum(due, 'cash') - w.cash)} of it is still possible.` : ''}</span></div>` : ''}
+    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : ''}
     ${estimate}
     ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
     <ul class="also">
-      ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}. It could keep them out of the bin.</li>` : ''}
+      ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}.</li>` : ''}
       <li><a href="#next">${state.held === undefined ? 'Goods' : `<b class="num">${usd(state.held)}</b>`} on order that nothing needs before Feb 1</a> Ask the suppliers to hold it back.</li>
     </ul>`;
-  count($('#bignum'), hot ? 'lost' : 'won', hot ? w.cash : Math.max(0, t.decidedCash), v => usd(v));
+  count($('#bignum'), hot ? 'old' : 'won', hot ? t.goodButTooOld.cost : Math.max(0, t.decidedCash), v => usd(v));
+  count($('#lostnum'), 'lost', w.cash, v => usd(v));
   const good = t.goodButTooOld;
   $('#facts').innerHTML = `<h2>What these numbers rest on</h2>
     <ul class="facts cols">

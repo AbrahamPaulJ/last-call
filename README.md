@@ -25,7 +25,8 @@ Sam approves, the grocer answers on a phone, and what the grocer left comes back
 
 ## Five minutes as Sam
 
-1. **Read the left side.** The big number is what the plan loses if nothing happens before Monday. Each bar below it is a working day:
+1. **Read the left side.** The big number comes from CrunchCo's files: what the stock cost that stores can no longer take. The yellow one is our estimate of
+   what is lost if nothing happens before Monday. Each bar below is a working day:
    its length is the money the plan still gets if Sam waits until that day, and the yellow end goes that night.
 2. **Look at the right side.** Today's load, door by door. One block is 100 units.
 3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot.
@@ -108,9 +109,10 @@ SCO inventory > cube LastCallLots > Business KPI LastCallLotsToDecide > SCO open
   most. What nobody pays for goes to the food bank while there is time. Every lot has its reason in one or two sentences.
 - **The answers.** Everybody outside gets a link with a key nobody can guess, and sees only their own lines: no costs, no other buyers. A buyer who takes
   less than offered is not offered more of that item. An answer counts once, and not after its day has passed. "Start over" makes old links worthless.
-- **Purchase orders.** Suppliers are asked about the latest deliveries first. A yes lowers the line and the order value in SCO and
+- **Purchase orders.** Suppliers are asked about the latest deliveries first. We open one SCO issue per supplier, and it closes
+  with their last answer. A yes lowers the line and the order value in SCO and
   [OrderHold](src/SC/Data/OrderHold.cls) keeps the old numbers for Undo. A test works out the need again from the raw files: what is left on order covers it.
-- **Issues** are SCO's own: opened by the KPI, closed through SCO, and closed by SCO itself when a lot no longer matches.
+- **Issues** for lots and damp air are SCO's own: opened by the KPI, closed through SCO, and closed by SCO itself when a lot no longer matches.
 - **Undo never deletes a decision**, it marks it "undone". Only "Start over" and a new install clear them.
 - **Next in line** adds all open store orders to the whole demand plan up to Jan 31, which overstates the need on purpose. Stock counts
   only for days on which it can still ship. What is left over can be held back, or sold ahead while it is fresh.
