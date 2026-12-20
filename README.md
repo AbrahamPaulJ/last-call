@@ -1,5 +1,7 @@
 # Last Call
 
+**Try it now: https://last-call.longtail-apps.workers.dev/** No login. In a few seconds you get a warehouse of your own for an hour, with the real SCO behind it, so press everything.
+
 **TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is not past its date: 61,189 units, $317,034
 at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
 waiting costs: **about $10,700 is gone by Monday**, if a local grocer pays 20% of cost and takes it the same day. Both are
@@ -8,6 +10,8 @@ approves or changes it, and InterSystems Supply Chain Orchestrator (SCO) records
 bank answer on a page of their own**: all, some or none. What they leave comes back to Sam with the next best plan, and money counts as agreed only
 after a yes. A second page stops the next wave: $449,985 is on order that nothing needs before February, and each supplier is asked, on their own
 page, to hold it back. The third page is the contest dashboard.
+
+On your own machine:
 
 ```bash
 git clone https://github.com/AbrahamPaulJ/last-call.git
@@ -134,7 +138,8 @@ cubes. The weather container replays hourly Open-Meteo values for Harrisburg, ta
 internet once it is built.
 
 The page opens without a login because it is a demo. It runs with its own IRIS role instead of `%All`: it can read and write SCO's database and use its cubes, but not manage the server or its users.
-Do not put it on an open network like this.
+Do not put it on an open network like this. The [online demo](https://last-call.longtail-apps.workers.dev/) is the same image with a gate in front: every visitor gets a
+separate container, only the pages under `/lastcall/` go through, and SCO's own pages, such as the IRIS BI dashboard, stay closed there.
 
 ### Or with IPM, into an SCO you already run
 
@@ -190,7 +195,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Embedded Python | [planner.py](python/lastcall/planner.py), [service.py](python/lastcall/service.py), [load_data.py](python/lastcall/load_data.py), called from [Planner.cls](src/LastCall/Planner.cls) | + |
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
-| Online Demo | | |
+| Online Demo | https://last-call.longtail-apps.workers.dev/ no credentials needed, one private SCO container per visitor | + |
 | Implement an InterSystems Community Idea | | |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | | |
