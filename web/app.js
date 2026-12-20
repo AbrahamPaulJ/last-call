@@ -1,5 +1,5 @@
 'use strict';
-/* The page of Last Call. Everything it shows comes from the REST API of LastCall.API; every press goes back there. */
+/* The page of Last Call: Sam's day in seven steps. Everything it shows comes from the REST API of LastCall.API; every press goes back there. */
 const $ = (s, root = document) => root.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Math.round(v).toLocaleString('en-US');
@@ -15,10 +15,11 @@ const pct = one => (one.whole ? 100 * one.part / one.whole : 0);
 const sum = (list, key) => list.reduce((a, x) => a + Number(x[key]), 0);
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 899px)');
 
-const state = { tab: 'lastcall', plan: null, sel: null, open: null, editing: null, split: {}, groups: {}, loaded: {}, busy: false, gone: [], shown: {}, pricesFor: '' };
-try { state.gone = JSON.parse(sessionStorage.gone || '[]'); } catch { /* a fresh visit */ }
+const state = { tab: null, plan: null, line: null, wh: null, sel: null, open: null, editing: null, split: {}, groups: {}, loaded: {}, busy: false, gone: [], shown: {}, pricesFor: '', sub: {}, seen: {}, stale: {}, news: null };
+try { state.gone = JSON.parse(sessionStorage.gone || '[]'); state.seen = JSON.parse(sessionStorage.seen || '{}'); } catch { /* a fresh visit */ }
 
 async function api(method, path, body) {
+  if (method !== 'GET') state.stale = { line: true, wh: true };   // a press may move the numbers of every step
   const reply = await fetch('api/' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null;
   try { data = await reply.json(); } catch { /* not JSON: handled below */ }
@@ -52,34 +53,118 @@ function count(el, key, to, show) {
   requestAnimationFrame(step);
 }
 
-/* ---------- Last call: the statement ---------- */
+/* ---------- The day, step by step. The sheet on the left says where Sam is and what each step still holds. ---------- */
+const STEPS = [
+  { key: 'morning', hash: '', name: 'Morning', go: '' },
+  { key: 'decide', hash: 'decide', name: 'Decide', go: 'decide the lots' },
+  { key: 'ask', hash: 'ask', name: 'Ask', go: 'ask the buyers' },
+  { key: 'load', hash: 'load', name: 'Load', go: 'load what is approved' },
+  { key: 'next', hash: 'next', name: 'Next wave', go: 'stop the next wave' },
+  { key: 'warehouse', hash: 'warehouse', name: 'The round', go: 'walk the round' },
+  { key: 'close', hash: 'close', name: 'Close the day', go: 'close the day' }];
 const round = v => Math.round(v * 100) / 100;
+const has = v => v !== undefined && v !== null && v !== '';
+const dueLots = p => p.lots.filter(l => l.actBy < p.totals.wait.until);
+const stepNo = key => STEPS.findIndex(x => x.key === key) + 1;
 
+/* SCO's own words for a KPI against its two thresholds. */
+function level(k) {
+  if (!has(k.warningThreshold)) return { key: 'plain', text: '' };
+  if (k.value >= k.warningThreshold) return { key: 'alarm', text: `Warning: the line is ${n(k.warningThreshold)}` };
+  if (k.value >= k.watchingThreshold) return { key: 'watch', text: `Watching: from ${n(k.watchingThreshold)}` };
+  return { key: 'fine', text: `Fine: under ${n(k.watchingThreshold)}` };
+}
+
+function sheet(p) {
+  const t = p.totals, w = t.wait, due = dueLots(p), d = state.line, wh = state.wh;
+  const waits = sum(p.doors.map(x => x.waiting), 'units'), yes = sum(p.doors.map(x => x.agreed), 'units'), cameBack = p.lots.filter(l => l.back);
+  const moved = p.decided.filter(x => x.status === 'gone').length, toMove = p.decided.length - moved;
+  const levels = wh ? wh.kpis.map(level) : [], alarms = levels.filter(x => x.key === 'alarm').length, watch = levels.filter(x => x.key === 'watch').length;
+  const info = {
+    morning: [`${usd(t.goodButTooOld.cost)} too old for stores`, !!state.seen.decide || p.decided.length > 0],
+    decide: due.length ? [`${s(due.length, 'lot')} due today`, false, 'hot'] : [p.lots.length ? `${s(p.lots.length, 'lot')} can wait` : 'every lot has a place', true],
+    ask: cameBack.length ? [`${n(sum(cameBack, 'units'))} units came back`, false, 'hot'] : waits ? [`${n(waits)} units wait for a yes`, false] : yes ? [`${n(yes)} units agreed`, true] : ['nobody asked yet', false],
+    load: p.decided.length ? [toMove ? `${s(toMove, 'lot')} to move${moved ? `, ${moved} gone` : ''}` : `all ${moved} gone`, !toMove] : ['nothing approved yet', false],
+    next: !d ? ['', false] : d.holds.some(h => h.waiting) ? [`${s(d.holds.filter(h => h.waiting).length, 'supplier')} to answer`, false] : d.holds.length ? [`${usd(sum(d.holds, 'heldValue'))} held back`, true] : [`${usd(sum(d.buying, 'holdCost'))} to hold back`, false],
+    warehouse: !wh ? ['', false] : [alarms ? `${alarms} over the line${watch ? `, ${watch} to watch` : ''}` : 'all under the line', !!state.seen.warehouse && state.tab !== 'warehouse'],
+    close: [`report, then ${nice(w.until)}`, false]
+  };
+  const box = $('#sheet');
+  if (!$('.step', box)) {
+    box.innerHTML = STEPS.map((x, i) => `<a class="step" href="#${x.hash}" data-step="${x.key}"><span class="no num">${i + 1}</span><span class="tx"><b>${x.name}</b><small></small></span><i class="blk"></i></a>`).join('')
+      + `<div class="scoline"><b class="num" id="scoopen"></b><span>SCO issues open<small id="scoclosed"></small></span></div>
+      <p class="sheetlinks"><button type="button" class="link" data-act="assume">What the money rests on</button><a href="docs">API</a></p>`;
+  }
+  for (const x of STEPS) {
+    const el = $(`.step[data-step="${x.key}"]`, box), [text, done, tone] = info[x.key], now = x.key === state.tab;
+    el.classList.toggle('done', !!done);
+    now ? el.setAttribute('aria-current', 'step') : el.removeAttribute('aria-current');
+    const small = $('small', el);
+    small.textContent = text;
+    small.className = tone || '';
+    $('.blk', el).className = 'blk' + (done ? ' in' : '');
+    el.setAttribute('aria-label', `Step ${stepNo(x.key)}, ${x.name}: ${text}${done ? ', done' : ''}`);
+    if (now && narrow.matches) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  count($('#scoopen'), 'sco', p.sco.open, v => n(v));
+  $('#scoclosed').textContent = p.sco.closed ? `${n(p.sco.closed)} closed` : 'every press moves this';
+}
+
+function stage(key, html) {
+  const m = $('#main');
+  m.dataset.step = key;
+  m.innerHTML = html;
+  m.scrollTop = 0;
+}
+const head = (key, title, sub = '', extra = '') => `<div><p class="eyebrow">Step ${stepNo(key)} of ${STEPS.length}, ${nice(state.plan.today)}</p><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${extra}`;
+function foot(key, done, note = '') {
+  const next = STEPS[stepNo(key)];
+  return `${note ? `<span class="soft">${note}</span>` : ''}<a class="button${done ? ' main' : ''}" href="#${next.hash}">Next: ${next.go}</a>`;
+}
+
+/* ---------- 1 Morning: the fact, our estimate, and what each way through the day is worth ---------- */
 function say(p) {
-  const t = p.totals, w = t.wait, due = p.lots.filter(l => l.actBy < w.until), friday = p.today === SNAPSHOT, grocer = channel('outlet');
+  const t = p.totals, w = t.wait, due = dueLots(p), friday = p.today === SNAPSHOT, grocer = channel('outlet');
   const lost = sum(state.gone, 'cash'), lostUnits = sum(state.gone, 'units'), hot = p.lots.length && w.cash > 0.5;
   const waits = p.doors.some(d => d.waiting.lines), yes = p.doors.some(d => d.agreed.lines);
-  const head = hot
+  const headline = hot
     ? `<span class="big num" id="bignum"></span><span class="l2 fact">of stock too old for stores</span><span class="l3">${n(t.goodButTooOld.units)} units, none past their date, at what they cost us.</span>
       <span class="soon"><b class="hot num" id="lostnum"></b> gone by ${weekday(w.until)}</span><span class="l3">unless ${due.length === 1 ? 'this lot is' : `these ${n(due.length)} lots are`} dealt with today.</span>`
     : `<span class="big safe num" id="bignum"></span><span class="l2">${yes && !waits ? 'agreed' : 'approved in time'}</span><span class="l3">${waits ? `${usd(t.agreedCash)} agreed so far. ` : ''}${p.lots.length ? `${s(p.lots.length, 'lot')} can wait until ${weekday(w.until)}.` : 'Every lot has a place to go.'}</span>`;
   const low = w.range[0], high = w.range.at(-1), whole = t.waiting.cash + t.decidedCash;
   const notice = hot && grocer.bookDays === 0 ? ` <b class="num">${usd(Math.max(0, t.notice.wait))}</b> if the grocer needs a day's notice.` : '';
-  const estimate = `<div class="est"><p>${hot ? `Our estimate, between <b class="num">${usd(low.cash)} and ${usd(high.cash)}</b>.${notice}` : `${yes && !waits ? 'They said yes.' : 'Our estimate, until they say yes.'} The whole plan is ${usd(whole)}.`}</p>
-      <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us; the range is for ${low.payPercent} to ${high.payPercent}%. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <a href="#prices" data-act="toprices">Change the assumptions</a></p></details></div>`;
   $('#say').innerHTML = `
-    <p class="eyebrow">${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
-    <h1>${head}</h1>
-    ${due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : ''}
-    ${estimate}
-    ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
-    <ul class="also">
-      ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}.</li>` : ''}
-      <li><a href="#next">${state.held === undefined ? 'Goods' : `<b class="num">${usd(state.held)}</b>`} on order that nothing needs before Feb 1</a> Ask the suppliers to hold it back.</li>
-    </ul>`;
+    <p class="eyebrow">Step 1 of ${STEPS.length}, ${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
+    <h1>${headline}</h1>
+    <div class="est"><p>${hot ? `Our estimate, between <b class="num">${usd(low.cash)} and ${usd(high.cash)}</b>.${notice}` : `${yes && !waits ? 'They said yes.' : 'Our estimate, until they say yes.'} The whole plan is ${usd(whole)}.`}</p>
+      <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us; the range is for ${low.payPercent} to ${high.payPercent}%. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <button type="button" class="link" data-act="toprices">Change the assumptions</button></p></details></div>
+    ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}`;
   count($('#bignum'), hot ? 'old' : 'won', hot ? t.goodButTooOld.cost : Math.max(0, t.decidedCash), v => usd(v));
   count($('#lostnum'), 'lost', w.cash, v => usd(v));
-  const good = t.goodButTooOld;
+}
+
+/* The four ways, on one scale. The strip under each bar is where the units end up. */
+function ways(p) {
+  const c = p.choices, box = $('#ways'), until = p.totals.wait.until;
+  if (!p.lots.length) { box.innerHTML = `<h2>Nothing left to choose</h2><p class="soft">Every lot has a place to go. Step 3 shows who still has to say yes.</p>`; return; }
+  const top = Math.max(1, ...c.map(x => x.cash)), low = Math.min(0, ...c.map(x => x.cash)), span = top - low, zero = 100 * -low / span, plan = c[0];
+  const name = { plan: 'Follow the plan today', wait: `Wait until ${weekday(until)}`, give: 'Sell nothing: food bank, then bin', bin: 'Bin all of it' };
+  const note = x => (x.key === 'plan' ? 'what step 2 asks you to approve' : `${usd(plan.cash - x.cash)} less than the plan`);
+  const row = x => {
+    const all = x.sold + x.given + x.binned || 1, width = 100 * Math.abs(x.cash) / span;
+    return `<li class="way4 ${x.key}${x.cash < 0 ? ' neg' : ''}"><div class="w4h"><span><b>${name[x.key]}</b> <span class="soft">${note(x)}</span></span><span class="amt num">${usd(x.cash)}</span></div>
+      <div class="w4bar" aria-hidden="true"><i style="left:${(x.cash < 0 ? zero - width : zero).toFixed(2)}%;width:${width.toFixed(2)}%"></i><u style="left:${zero.toFixed(2)}%"></u></div>
+      <div class="w4u" role="img" aria-label="${n(x.sold)} units sold, ${n(x.given)} given away, ${n(x.binned)} binned">${['sold', 'given', 'binned'].map(k => (x[k] ? `<i class="${k}" style="flex:${x[k] / all}"></i>` : '')).join('')}</div>
+      <p class="soft num">${[x.sold ? `${n(x.sold)} sold` : '', x.given ? `${n(x.given)} given away` : '', x.binned ? `${n(x.binned)} binned` : ''].filter(Boolean).join(', ')}</p></li>`;
+  };
+  box.innerHTML = `<h2>Four ways through today</h2>
+    <p class="soft">For the ${s(p.lots.length, 'lot')} still open: ${n(c[3].binned)} units of food. The money is our estimate, like every dollar here.</p>
+    <ul class="ways4">${c.map(row).join('')}</ul>
+    <p class="legend w4k"><span><i class="k sold"></i>sold</span><span><i class="k given"></i>given to the food bank</span><span><i class="k binned"></i>binned, or asked about first</span></p>`;
+}
+
+function facts(p) {
+  const t = p.totals, w = t.wait, good = t.goodButTooOld, friday = p.today === SNAPSHOT;
   $('#facts').innerHTML = `<h2>What these numbers rest on</h2>
     <ul class="facts cols">
       <li><b class="num">${n(good.units)} units</b> are still good but too old for stores. They cost us ${usd(good.cost)}. Stores need ${p.storeDays} days left on the day a lot ships; exactly ${p.storeDays} still ships${t.exactlyOnLimit ? `, which keeps ${n(t.exactlyOnLimit)} more units off this list` : ''}. Another ${n(t.expired.units)} units are past their date.</li>
@@ -88,6 +173,14 @@ function say(p) {
       <li>We count on the grocer and the food bank taking nothing on a Saturday, a Sunday, Christmas Day or New Year's Day, so those days are not in the list. Trucks to our own stores run every day.</li>
       <li>${friday ? 'The app opens on Friday, the day CrunchCo counted its stock. The question on a Friday is what can wait until Monday.' : 'Sales since Fri Dec 11 are not in the count.'}</li>
     </ul>`;
+}
+
+function renderMorning(p) {
+  if ($('#main').dataset.step !== 'morning') stage('morning', `<div class="stage"><div class="body cols2 morning"><section class="claim" id="say"></section><section id="ways"></section></div><footer class="nxt" id="mfoot"></footer></div>`);
+  say(p);
+  ways(p);
+  const due = dueLots(p);
+  $('#mfoot').innerHTML = due.length ? `<span class="soft">The day has seven steps. The sheet on the left keeps count.</span><a class="button main" href="#decide">Start: decide the ${s(due.length, 'lot')} due today</a>` : foot('morning', true);
 }
 
 /* Everything that has to be decided on one day: what is still open and what is already approved. */
@@ -219,7 +312,7 @@ function lotRow(lot) {
   </article>`;
 }
 
-/* The load of the day, door by door. One block is 100 units; it fills when its lot is approved. */
+/* The load of one day (or, with no day, everything approved), door by door. One block is 100 units; it fills when its lot is approved. */
 function load100(p, day) {
   const doors = new Map(), put = (l, done) => {
     const key = l.channel === 'bin' && l.askFirst ? 'ask' : l.channel, e = doors.get(key) || { key, line: l, units: 0, done: 0, yes: 0, cash: 0 };
@@ -229,27 +322,17 @@ function load100(p, day) {
     if (l.agreed) e.yes += l.units;
     doors.set(key, e);
   };
-  openOn(p, day).forEach(x => x.lines.forEach(l => put(l, false)));
-  doneOn(p, day).forEach(x => x.split.forEach(l => put(l, true)));
+  (day ? openOn(p, day) : []).forEach(x => x.lines.forEach(l => put(l, false)));
+  (day ? doneOn(p, day) : p.decided).forEach(x => x.split.forEach(l => put(l, true)));
   const order = [...p.channels.map(c => c.uid)], at = e => (e.key === 'ask' ? 3.5 : order.indexOf(e.key));
   return `<ul class="doors" aria-label="The load, door by door">${[...doors.values()].sort((a, b) => at(a) - at(b)).map(e => {
-    const all = Math.ceil(e.units / 100), full = e.done === e.units ? all : Math.floor(e.done / 100), yes = e.yes === e.units ? all : Math.floor(e.yes / 100), key = day + e.key, was = state.loaded[key] ?? full;
+    const all = Math.ceil(e.units / 100), full = e.done === e.units ? all : Math.floor(e.done / 100), yes = e.yes === e.units ? all : Math.floor(e.yes / 100), key = (day || 'all') + e.key, was = state.loaded[key] ?? full;
     state.loaded[key] = full;
     const tail = e.units % 100;
     const blocks = Array.from({ length: all }, (_, i) => `<i class="${i < full ? 'in' : ''}${i < yes ? ' yes' : ''}${i < full && i >= was ? ' new' : ''}" style="${i === all - 1 && tail ? `--part:${tail}%;` : ''}${i < full && i >= was ? `--wait:${Math.min(900, (i - was) * 9)}ms` : ''}"></i>`).join('');
     return `<li class="${e.key === 'ask' || e.key === 'bin' ? 'cost' : e.cash > 0 ? 'pay' : 'free'}"><div class="dhead"><b class="num">${n(e.units)}</b><span class="door">${esc(doorName(e.line))}</span><span class="num m">${e.key === 'ask' ? `${usd(-e.cash)} to bin if they say no` : e.cash ? back(round(e.cash)) : e.key === 'recheck' ? 'boxes and wrap' : 'free pickup'}</span></div>
       <div class="blocks" role="img" aria-label="${n(e.done)} of ${n(e.units)} units approved">${blocks}</div></li>`;
   }).join('')}</ul><p class="scale"><i></i> 100 units to move <i class="in"></i> approved <i class="in yes"></i> they said yes</p>`;
-}
-
-/* Who was asked, and what they said. Each has a page of their own, so Sam sends one link and watches the answer come in. */
-const them = uid => (uid === 'outlet' ? 'grocer' : 'food bank');
-function doorsBox(p) {
-  const busy = p.doors.filter(d => d.waiting.lines || d.agreed.lines);
-  if (!busy.length) return '';
-  return `<div class="texts"><p><b>${busy.some(d => d.waiting.lines) ? 'Now they answer.' : 'Everybody has answered.'}</b> ${busy.some(d => d.waiting.lines) ? 'Send each of them their own page. The app sends nothing by itself.' : ''}</p>
-    ${busy.map(d => `<div class="asked"><p><b>The ${them(d.channel)}</b> ${d.agreed.lines ? `<span class="safeText">said yes to ${n(d.agreed.units)} units${d.agreed.cash > 0 ? `, ${usd(d.agreed.cash)}` : ''}.</span> ` : ''}${d.waiting.lines ? `${n(d.waiting.units)} units wait for an answer.` : ''}</p>
-      <div class="do"><a class="button" href="door.html#${esc(d.key)}" target="_blank" rel="noopener">Open their page</a><button type="button" data-act="link" data-key="${esc(d.key)}" data-who="the ${them(d.channel)}">Copy the link</button></div></div>`).join('')}</div>`;
 }
 
 /* What a buyer left, with the next best plan for it, one press away. */
@@ -270,11 +353,11 @@ const GROUPS = [
 function dayPanel(p) {
   const box = $('#day'), day = state.sel, lots = day ? openOn(p, day) : [], done = day ? doneOn(p, day) : [];
   if (!day || !(lots.length + done.length)) {
-    box.innerHTML = p.lots.length ? '' : `<h2>All done.</h2><p class="soft">Every lot has a place to go. <a href="#next">Next in line</a> shows the lots that get too old next.</p>`;
+    box.innerHTML = p.lots.length ? '' : `<h2>All done.</h2><p class="soft">Every lot has a place to go. <a href="#ask">Step 3</a> shows who still has to say yes.</p>`;
     return;
   }
   const i = p.drain.findIndex(d => d.day === day), drop = i >= 0 && p.drain[i + 1] ? p.drain[i].cash - p.drain[i + 1].cash : 0;
-  const due = p.lots.filter(l => l.actBy < p.totals.wait.until).length, next = p.lots.map(l => l.actBy).filter(d => d > day).sort()[0];
+  const due = dueLots(p).length, next = p.lots.map(l => l.actBy).filter(d => d > day).sort()[0];
   const group = ([key, title, fits]) => {
     const mine = lots.filter(fits);
     if (!mine.length) return '';
@@ -282,30 +365,119 @@ function dayPanel(p) {
     return `<section class="group"><header><h3><button type="button" data-act="group" data-group="${key}" aria-expanded="${open}">${title}<span class="soft num">${s(mine.length, 'lot')}, ${s(sum(mine, 'units'), 'unit')}</span></button></h3>
       <button type="button" data-act="approvegroup" data-group="${key}" aria-label="Approve ${mine.length}: ${title}">Approve ${mine.length > 1 ? 'all ' + mine.length : 'it'}</button></header>${open || mine.some(l => l.lot === state.open) ? mine.map(lotRow).join('') : ''}</section>`;
   };
-  const back100 = backFrom(p), texts = p.messages.map((m, k) => `<button type="button" data-act="copy" data-i="${k}">Copy the ${esc(m.title[0].toLowerCase() + m.title.slice(1))}</button>`).join('');
+  const waits = sum(p.doors.map(x => x.waiting), 'units');
   box.innerHTML = `<header><p class="eyebrow">${day === p.today ? 'Decide today' : 'Can wait until'}</p>
       <h2>${nice(day)}</h2>
       <p>${lots.length ? `${s(lots.length, 'lot')} to decide${done.length ? `, ${n(done.length)} approved` : ''}. ${drop > 0.5 ? `<span class="hot num">${usd(drop)}</span> gone by ${weekday(p.drain[i + 1].day)} if they wait.` : ''}`
       : `<b class="safeText">All ${s(done.length, 'lot')} approved.</b> ${next ? `Next: <button type="button" class="link" data-act="pick" data-day="${next}">${nice(next)}</button>` : ''}`}</p></header>
-    ${back100}
-    ${doorsBox(p)}
+    ${done.length && waits ? `<p class="texts"><b>${n(waits)} units wait for a yes.</b> <a href="#ask">Step 3: ask the buyers</a></p>` : ''}
     ${load100(p, day)}
-    ${done.length && texts ? `<details class="words"><summary>Or copy the words for a mail or a call</summary><div class="do">${texts}</div></details>` : ''}
     ${lots.length && due !== lots.length ? `<div class="go1"><button type="button" class="main" data-act="approveall" data-day="${esc(day)}">Approve ${lots.length > 1 ? `all ${lots.length}` : 'it'} for ${nice(day)}</button><span class="soft num">${back(round(sum(lots, 'cash')))}</span></div>` : ''}
     ${lots.length ? `<button type="button" class="fold" data-act="lots" aria-expanded="${!!state.showLots}">${state.showLots ? 'Hide' : 'Show'} the ${s(lots.length, 'lot')}</button>` : ''}
     <div class="lots${state.showLots || state.open ? ' open' : ''}">${GROUPS.map(group).join('')}</div>`;
   tally();
 }
 
-function called(p) {
-  const list = [...p.decided].sort((a, b) => (a.actBy < b.actBy ? -1 : a.actBy > b.actBy ? 1 : 0));
-  const waiting = list.filter(d => d.status !== 'gone'), shown = state.sheetAll ? list : list.filter(d => d.status === 'gone' || waiting.indexOf(d) < 8);
-  $('#called').innerHTML = `<h2 class="safeText">Pull sheet${list.length ? `: ${s(waiting.length, 'lot')} to move` : ''}</h2>
-    ${list.length ? `<div class="go1"><span class="soft num">${list.length - waiting.length ? `${list.length - waiting.length} gone. ` : ''}${back(p.totals.decidedCash)} if they say yes.</span><button type="button" data-act="print">Print for the floor</button>${list.length > 1 ? `<button type="button" data-act="undo" data-ids="${esc(list.map(d => d.id).join(','))}">Undo all ${list.length}</button>` : ''}</div>
-      <ul class="calledlist">${shown.map(d => `<li class="${esc(d.status)}"><label class="tick"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)}, ${esc(d.name)}, has left"></label><div><b>${esc(d.name)}</b> <span class="soft">lot ${esc(d.lotNumber)}</span><br>${esc(d.summary)}${d.late ? '<br><span class="late">Should have left already. Is it gone?</span>' : ''}</div><span class="num ${kind(d.cash)}">${back(Number(d.cash))}</span>
+/* ---------- 2 Decide: the stairs and the lots of one day ---------- */
+function renderDecide(p) {
+  if ($('#main').dataset.step !== 'decide') {
+    stage('decide', `<div class="stage"><header class="shd" id="dhead"></header><div class="body cols2 work"><section id="stairs" aria-label="The days ahead and the money that goes each night"></section><aside id="day" aria-label="Lots of the chosen day"></aside></div><footer class="nxt" id="dfoot"></footer></div>`);
+  }
+  const t = p.totals, w = t.wait, due = dueLots(p), hot = p.lots.length && w.cash > 0.5;
+  const days = [...new Set([...p.lots.map(l => l.actBy), ...p.decided.map(d => d.actBy).filter(d => d >= p.today)])].sort();
+  if (!days.includes(state.sel)) state.sel = days.find(d => openOn(p, d).length) || days[0] || null;
+  $('#dhead').innerHTML = head('decide', due.length ? `${s(due.length, 'lot')} to decide today` : p.lots.length ? `Nothing else is due before ${weekday(w.until)}` : 'Every lot has a place to go',
+    `${hot ? `<b class="hot num">${usd(w.cash)}</b> of the plan is gone by ${weekday(w.until)} if they wait. ` : ''}${p.lots.length ? 'Each band is a day. Press one to see its lots.' : ''}${t.askFirst.units ? ` <button type="button" class="link" data-act="askfood">${n(t.askFirst.units)} units to ask the food bank about</button>` : ''}`,
+    due.length ? `<div class="go1"><button type="button" class="main" data-act="approvedue">Approve all ${due.length} due before ${nice(w.until)}</button><span class="soft num">${back(round(sum(due, 'cash')))}</span></div>` : '');
+  stairs(p);
+  dayPanel(p);
+  $('#dfoot').innerHTML = foot('decide', !due.length, due.length ? '' : p.decided.length ? `${s(p.decided.length, 'lot')} approved. Now the buyers have to say yes.` : '');
+}
+
+/* ---------- 3 Ask: each buyer has a page of their own. Sam sends one link and watches the answer come in. ---------- */
+const them = uid => (uid === 'outlet' ? 'grocer' : 'food bank');
+function renderAsk(p) {
+  if ($('#main').dataset.step !== 'ask') {
+    stage('ask', `<div class="stage"><header class="shd" id="ahead"></header><div class="body cols2 ask2"><div id="askleft"></div>
+      <div id="phone"><p class="eyebrow" id="phonecap"></p><div class="frame"><iframe id="their" title="The page the buyer gets"></iframe></div></div></div><footer class="nxt" id="afoot"></footer></div>`);
+    state.framed = null;
+  }
+  const busy = p.doors.filter(d => d.waiting.lines || d.agreed.lines), waiting = p.doors.filter(d => d.waiting.lines), cameBack = backFrom(p);
+  if (!busy.some(d => d.key === state.preview)) state.preview = (waiting[0] || busy[0])?.key || null;
+  $('#ahead').innerHTML = head('ask', !busy.length ? 'Nobody to ask yet' : waiting.length ? 'Now they answer' : 'Everybody has answered',
+    !busy.length ? 'Approve lots in step 2 first. The grocer and the food bank then each get a page with only their own lines.'
+      : waiting.length ? 'Send each of them their own page. The app sends nothing by itself. This page hears the answer within a few seconds.' : 'What they agreed to is fixed. What they left came back to step 2 with the next best plan.');
+  const card = d => {
+    const all = d.waiting.units + d.agreed.units || 1;
+    return `<article class="asked${d.key === state.preview ? ' sel' : ''}"><h2>The ${them(d.channel)}</h2>
+      <p>${d.agreed.lines ? `<b class="safeText num">Said yes to ${n(d.agreed.units)} units${d.agreed.cash > 0 ? `, ${usd(d.agreed.cash)}` : ''}.</b> ` : ''}${d.waiting.lines ? `<b class="num">${n(d.waiting.units)} units</b> in ${s(d.waiting.lines, 'line')} wait for an answer${d.waiting.cash > 0 ? `, ${usd(d.waiting.cash)} if they take it all` : ''}.` : d.agreed.lines ? '' : 'Nothing approved for them yet.'}</p>
+      ${d.waiting.lines || d.agreed.lines ? `<div class="yesbar" role="img" aria-label="${n(d.agreed.units)} of ${n(d.waiting.units + d.agreed.units)} units agreed">${d.agreed.units ? `<i class="yes" style="flex:${d.agreed.units / all}"></i>` : ''}${d.waiting.units ? `<i style="flex:${d.waiting.units / all}"></i>` : ''}</div>
+      <div class="do"><button type="button" class="see" data-act="preview" data-key="${esc(d.key)}" aria-pressed="${d.key === state.preview}">See their page here</button><a class="button" href="door.html#${esc(d.key)}" target="_blank" rel="noopener">Open it in a new tab</a><button type="button" data-act="link" data-key="${esc(d.key)}" data-who="the ${them(d.channel)}">Copy the link</button></div>` : ''}</article>`;
+  };
+  const texts = p.messages.map((m, k) => `<button type="button" data-act="copy" data-i="${k}">Copy the ${esc(m.title[0].toLowerCase() + m.title.slice(1))}</button>`).join('');
+  $('#askleft').innerHTML = `${cameBack}${p.doors.map(card).join('')}
+    ${busy.length && texts ? `<details class="words"><summary>Or copy the words for a mail or a call</summary><div class="do">${texts}</div></details>` : ''}
+    ${busy.length ? '' : '<p><a class="button main" href="#decide">Back to step 2</a></p>'}`;
+  const door = p.doors.find(d => d.key === state.preview), frame = $('#their'), lines = door ? door.waiting.lines + door.agreed.lines : 0;
+  $('#phone').hidden = !door;
+  if (door && !narrow.matches) {
+    $('#phonecap').innerHTML = `What the ${them(door.channel)} sees on their phone. You can answer as them, right here.`;
+    if (state.framed?.key !== door.key || lines > state.framed.lines) {   // another buyer, or new lines were approved for this one: their page loads again
+      frame.src = 'about:blank';
+      setTimeout(() => { frame.src = `door.html#${door.key}`; }, 0);
+    }
+    state.framed = { key: door.key, lines };
+  }
+  $('#afoot').innerHTML = foot('ask', busy.length && !waiting.length && !cameBack, waiting.length ? 'No need to wait here. The sheet shows when they answer.' : '');
+}
+
+/* ---------- 4 Load: the pull sheet ---------- */
+function renderLoad(p) {
+  const list = [...p.decided].sort((a, b) => (a.actBy < b.actBy ? -1 : a.actBy > b.actBy ? 1 : 0)), waiting = list.filter(d => d.status !== 'gone'), gone = list.length - waiting.length;
+  stage('load', `<div class="stage"><header class="shd">${head('load', list.length ? (waiting.length ? `Pull sheet: ${s(waiting.length, 'lot')} to move` : `All ${s(gone, 'lot')} gone`) : 'Nothing to load yet',
+    list.length ? `${gone ? `${gone} gone. ` : ''}${back(p.totals.decidedCash)} if they all say yes. Tick a lot off when it has left the building.` : 'Approve a lot in step 2 and it lands here with the day it must leave.',
+    list.length ? `<div class="go1"><button type="button" data-act="print">Print for the floor</button><a class="button" href="api/reports/pull-sheet.csv" download>pull-sheet.csv</a>${list.length > 1 ? `<button type="button" data-act="undo" data-ids="${esc(list.map(d => d.id).join(','))}">Undo all ${list.length}</button>` : ''}</div>` : '<p><a class="button main" href="#decide">Back to step 2</a></p>')}</header>
+    <div class="body cols2 load2">${list.length ? `<ul class="calledlist">${list.map(d => `<li class="${esc(d.status)}"><label class="tick"><input type="checkbox" ${d.status === 'gone' ? 'checked' : ''} data-act="gone" data-id="${esc(d.id)}" aria-label="Lot ${esc(d.lotNumber)}, ${esc(d.name)}, has left"></label><div><b>${esc(d.name)}</b> <span class="soft">lot ${esc(d.lotNumber)}</span><br>${esc(d.summary)}${d.late ? '<br><span class="late">Should have left already. Is it gone?</span>' : ''}</div><span class="num ${kind(d.cash)}">${back(Number(d.cash))}</span>
         <span class="do"><button type="button" data-act="sco" data-lot="${esc(d.lot)}" aria-label="See lot ${esc(d.lotNumber)} in SCO">SCO</button><button type="button" data-act="undo" data-ids="${esc(d.id)}" aria-label="Undo lot ${esc(d.lotNumber)}">Undo</button></span></li>`).join('')}</ul>
-      ${waiting.length > 8 ? `<button type="button" data-act="sheet">${state.sheetAll ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}`
-    : '<p class="soft">Nothing approved yet. Approve a lot and it lands here with the day it must leave. Tick it off when it has left.</p>'}`;
+      <section class="bydoor"><h2>The load, door by door</h2>${load100(p, null)}</section>` : ''}</div>
+    <footer class="nxt">${foot('load', list.length && !waiting.length)}</footer></div>`);
+}
+
+const table = (heads, rows) => `<table><thead><tr>${heads.map(h => `<th${h[1] ? ' class="r"' : ''}>${h[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${heads[i][1] ? ' class="r"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+function printSheet() {
+  const rows = {};
+  for (const d of state.plan.decided) {
+    if (d.status !== 'approved') continue;
+    for (const l of d.split) (rows[doorName(l)] ||= []).push({ ...l, name: d.name, lot: d.lotNumber });
+  }
+  const line = r => `<tr><td><span class="box"></span></td><td>${nice(r.by)}</td><td>${esc(r.lot)}</td><td>${esc(r.name)}</td><td class="r">${n(r.units)}</td></tr>`;
+  $('#print').innerHTML = `<h1>Pull sheet, ${nice(state.plan.today)}</h1>` + Object.entries(rows).map(([name, list]) => `<h2>${esc(name)}</h2>
+    <table><thead><tr><th></th><th>Leave by</th><th>Lot</th><th>Item</th><th class="r">Units</th></tr></thead><tbody>${list.sort((a, b) => (a.by < b.by ? -1 : 1)).map(line).join('')}</tbody></table>`).join('');
+  window.print();
+}
+
+/* The day on paper: the same numbers as the steps, in the same order. */
+function dayReport(p, d, w) {
+  const t = p.totals, name = { plan: 'Follow the plan today', wait: `Wait until ${nice(t.wait.until)}`, give: 'Sell nothing: food bank, then bin', bin: 'Bin all of it' };
+  const asked = w ? Object.fromEntries(w.asRequestedBySupplier.map(r => [r.label, r])) : {}, late = w ? Object.fromEntries(w.overdue.map(o => [o.name, o.shipments])) : {};
+  return `<h1>Last Call: day report, ${nice(p.today)} ${p.today.slice(0, 4)}</h1>
+    <p>CrunchCo warehouse. Stock as counted on Fri Dec 11 2026, read from InterSystems Supply Chain Orchestrator. Every dollar is an estimate from the price assumptions at the end.</p>
+    <h2>1. Morning</h2>
+    <p><b>${usd(t.goodButTooOld.cost)}</b> of stock is still good but too old for stores: ${n(t.goodButTooOld.units)} units in ${s(t.goodButTooOld.lots, 'lot')}. Another ${n(t.expired.units)} units are past their date.</p>
+    ${p.lots.length ? table([['Way through the day'], ['Money', 1], ['Sold', 1], ['Given away', 1], ['Binned', 1]], p.choices.map(c => [name[c.key], usd(c.cash), n(c.sold), n(c.given), n(c.binned)])) : ''}
+    <h2>2. Decided</h2>
+    <p>${s(p.decided.length, 'lot')} approved, ${back(t.decidedCash)} if every buyer says yes, ${usd(t.agreedCash)} agreed so far. ${s(p.lots.length, 'lot')} still open${p.lots.length && t.wait.cash > 0.5 ? `: ${usd(t.wait.cash)} of the plan is gone by ${nice(t.wait.until)} if they wait` : ''}.</p>
+    ${p.decided.length ? table([['Lot'], ['Item'], ['Where it goes'], ['Money', 1], ['State']], p.decided.map(x => [esc(x.lotNumber), esc(x.name), esc(x.summary), usd(Number(x.cash)), x.status === 'gone' ? 'has left' : 'approved'])) : ''}
+    ${p.lots.length ? `<h3>Still open, by the day they must be decided</h3>${table([['Decide by'], ['Lots', 1], ['Units', 1], ['The plan gets', 1]], [...new Set(p.lots.map(l => l.actBy))].sort().map(day => { const mine = openOn(p, day); return [nice(day), n(mine.length), n(sum(mine, 'units')), usd(round(sum(mine, 'cash')))]; }))}` : ''}
+    <h2>3. Asked</h2>
+    ${table([['Who'], ['Units agreed', 1], ['Money agreed', 1], ['Units waiting', 1]], p.doors.map(x => [`The ${them(x.channel)}`, n(x.agreed.units), usd(x.agreed.cash), n(x.waiting.units)]))}
+    ${d ? `<h2>5. The next wave</h2><p>${usd(sum(d.buying, 'holdCost'))} of goods are on purchase orders that nothing needs before ${nice(plus(d.until, 1))}. ${d.holds.length ? `${s(d.holds.length, 'supplier')} asked, ${usd(sum(d.holds, 'heldValue'))} held back so far.` : 'No supplier has been asked yet.'} ${n(sum(d.lots, 'units'))} more units get too old for stores within 7 days.</p>
+      ${table([['Item'], ['Good stock', 1], ['On the road', 1], ['Needed', 1], ['Ordered, not shipped', 1], ['Could be held back', 1], ['At cost', 1]], d.buying.filter(b => b.canHold).map(b => [esc(b.name), n(b.stock), n(b.inTransit), n(b.need), n(b.onOrder), n(b.canHold), usd(b.holdCost)]))}` : ''}
+    ${w ? `<h2>6. The round</h2>${table([['SCO Business KPI'], ['Value', 1], ['Watching from', 1], ['Warning from', 1], ['State']], w.kpis.map(k => [esc(k.label), k.deepseeKpiSpec.valueType === 'percentage' && k.whole ? pct(k).toFixed(1) + '%' : n(k.value), has(k.watchingThreshold) ? n(k.watchingThreshold) : '', has(k.warningThreshold) ? n(k.warningThreshold) : '', level(k).text.split(':')[0]]))}
+      <h3>Suppliers</h3>${table([['Supplier'], ['Deliveries', 1], ['By the promised day', 1], ['By the date on our order', 1], ['Trucks overdue now', 1]], w.onTimeBySupplier.map(r => [esc(r.label), n(r.whole), pct(r).toFixed(1) + '%', pct(asked[r.label]).toFixed(1) + '%', n(late[r.label] || 0)]))}` : ''}
+    <h2>What the money rests on</h2><p>${terms(p)} None of these prices are in CrunchCo's files.</p>
+    <p>SCO issues: ${n(p.sco.closed)} closed, ${n(p.sco.open)} open.</p>`;
 }
 
 /* The assumptions in two lines, always in view. */
@@ -337,32 +509,6 @@ function prices(p) {
     </form></details>`;
 }
 
-function printSheet() {
-  const rows = {};
-  for (const d of state.plan.decided) {
-    if (d.status !== 'approved') continue;
-    for (const l of d.split) (rows[doorName(l)] ||= []).push({ ...l, name: d.name, lot: d.lotNumber });
-  }
-  const line = r => `<tr><td><span class="box"></span></td><td>${nice(r.by)}</td><td>${esc(r.lot)}</td><td>${esc(r.name)}</td><td class="r">${n(r.units)}</td></tr>`;
-  $('#print').innerHTML = `<h1>Pull sheet, ${nice(state.plan.today)}</h1>` + Object.entries(rows).map(([name, list]) => `<h2>${esc(name)}</h2>
-    <table><thead><tr><th></th><th>Leave by</th><th>Lot</th><th>Item</th><th class="r">Units</th></tr></thead><tbody>${list.sort((a, b) => (a.by < b.by ? -1 : 1)).map(line).join('')}</tbody></table>`).join('');
-  window.print();
-}
-
-function renderLastCall() {
-  const p = state.plan;
-  if (!$('#stairs')) {
-    $('#main').innerHTML = `<div class="work"><div class="left"><section class="claim" id="say"></section><section id="stairs" aria-label="The days ahead and the money that goes each night"></section></div>
-        <aside id="day" aria-label="Lots of the chosen day"></aside></div>
-      <section class="block" id="called"></section><section class="block" id="prices"></section><section class="block" id="facts"></section>`;
-    state.pricesFor = '';
-  }
-  const days = [...new Set([...p.lots.map(l => l.actBy), ...p.decided.map(d => d.actBy).filter(d => d >= p.today)])].sort();
-  if (!days.includes(state.sel)) state.sel = days.find(d => openOn(p, d).length) || days[0] || null;
-  say(p); stairs(p); dayPanel(p); called(p); prices(p);
-}
-
-/* ---------- Next in line: the days before a lot lands on the stairs ---------- */
 function shipments(orders) {
   const all = new Map();
   for (const o of orders) {
@@ -412,46 +558,10 @@ function held(d) {
     <button type="button" data-act="undoholds">Undo: put the purchase orders back</button></section>`;
 }
 
-async function renderNext() {
-  const d = state.line = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost'), most = Math.max(1, ...d.lots.map(l => l.units)), top = Math.max(1, ...d.buying.map(b => b.holdCost));
-  const orders = l => {
-    const list = shipments(l.orders), cnt = new Set(l.orders.map(o => o.order)).size;
-    if (!cnt) return '<span class="soft">No open store order can take it: an older lot covers them.</span>';
-    return `<details><summary>${s(cnt, 'store order')} to pack now, the oldest due ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more lines</li>` : ''}</ul></details>`;
-  };
-  $('#main').innerHTML = `
-    <section class="say"><div class="claim"><p class="eyebrow">The next 7 days, before a lot lands on the Last call list</p>
-      <h1><span class="big num">${n(sum(d.lots, 'units'))}</span><span class="l2">more units get too old for stores</span><span class="l3">Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now.</span></h1></div>
-      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. ${d.holds.some(h => h.waiting) ? `<br><a class="button" href="#held" data-act="toheld">See who has answered</a>` : hold > 0.5 ? `<br><button type="button" class="main" data-act="askholds">${d.holds.length ? 'Ask others for the rest' : 'Ask the suppliers to hold it back'}</button>` : ''}</li>
-        ${sum(d.holds, 'heldValue') ? `<li><b class="num huge safeText">${usd(sum(d.holds, 'heldValue'))}</b> held back by ${s(d.holds.filter(h => h.held).length, 'supplier')}. Their purchase orders in SCO are smaller now.</li>` : ''}
-        <li>The rest joins the Last call list, because we hold far more than stores have ordered. Store orders are packed in order of ship day, oldest stock first.</li></ul></section>
-    <section class="stairsish" aria-label="Lots by their last day to ship to a store">
-      <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins Last call the next day</span></p>
-      ${d.lots.filter(l => l.lastShipDay === d.today).map(l => `<div class="row"><div class="band has today"><span class="when"><b>${nice(l.lastShipDay)}</b><small>last day: today</small></span>
-        <span class="bar"><i class="c" style="width:${(100 * l.taken / most).toFixed(2)}%"></i><i class="o" style="width:${(100 * l.leftOver / most).toFixed(2)}%"></i></span><span class="drop num plain">${n(l.leftOver)}<small>left over</small></span></div>
-        <div class="under"><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}. Orders can take <b class="num">${n(l.taken)}</b>.</span> ${orders(l)}</div></div>`).join('')}
-      ${d.lots.filter(l => l.lastShipDay !== d.today).map(l => `<div class="nline"><b class="lday">${nice(l.lastShipDay)}</b><div><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}</span>${l.taken ? orders(l) : ''}</div><span class="num r">${l.leftOver ? `${n(l.leftOver)} left over` : '<span class="safeText">all can go</span>'}</span></div>`).join('')}
-      ${d.lots.length ? '<p class="soft under">These are days for store trucks. They leave on weekends too: a quarter of CrunchCo\'s past shipments did.</p>' : '<p class="soft under">No lot crosses the line this week.</p>'}
-    </section>
-    ${held(d)}
-    ${d.sellAhead.units ? `<section class="block"><h2>Sell ahead</h2>
-      <p><b class="num huge">${n(d.sellAhead.units)} units</b> still ship to stores today, but no open order and no demand plan to ${nice(d.until)} uses them before they get too old. They cost us ${usd(d.sellAhead.cost)}. Offer them now: buyers pay more for longer dates.</p>
-      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th class="wide">First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
-    <section class="block" id="hold"><h2>Stop buying what we already have</h2>
-      <p class="soft">Needed is every open store order plus the whole demand plan to ${nice(d.until)}. Adding both overstates the need on purpose. Stock counts only for the days it can still ship to a store. Goods on the road count in full.</p>
-      <div class="scroll"><table><thead><tr><th>Item</th><th class="r wide">Good stock</th><th class="r wide">On the road</th><th class="r wide">Needed</th><th class="r wide">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>
-      ${d.buying.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="r wide">${n(b.stock)}</td><td class="r wide">${n(b.inTransit)}</td><td class="r wide">${n(b.need)}</td><td class="r wide">${n(b.onOrder)}</td><td class="r"><b>${n(b.canHold)}</b></td><td class="r">${usd(b.holdCost)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * b.holdCost / top).toFixed(1)}%"></i></td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Total</td>${['stock', 'inTransit', 'need', 'onOrder'].map(k => `<td class="r wide">${n(sum(d.buying, k))}</td>`).join('')}<td class="r">${n(sum(d.buying, 'canHold'))}</td><td class="r">${usd(hold)}</td><td class="barcol"></td></tr></tfoot></table></div></section>
-    ${d.short.length ? `<section class="block"><h2>The trucks to call about</h2><p class="soft">These parts ran out. Every basket that waits for one also holds back ageing stock that would go out with it.</p>
-      <ul class="calledlist parts2">${missing(d.short).map(m => `<li><div><b class="pick">${esc(m.name)}: ${n(m.needed)} missing</b>${m.trucks.slice(0, 4).map(k => `${n(k.units)} from <b>${esc(k.supplier)}</b>, promised ${nice(k.promised)}${k.late ? ' <span class="late">late</span>' : ''}`).join('<br>') || 'Nothing on the road.'}
-        <br><span class="soft">Waiting for it: ${m.baskets.map(x => `${n(x.baskets)} ${esc(x.product)}`).join(', ')}.</span></div></li>`).join('')}</ul></section>` : ''}`;
-}
-
-/* ---------- Warehouse ---------- */
 /* tone: 'act' is orange, for what Sam has to do something about. Everything else stays grey. */
 function bars(rows, { max, show, tone = '', first = 99 }) {
-  const bar = (v, two) => `<div class="track"><i class="${two ? 'two' : tone}" style="width:calc((100% - 5em) * ${(v / max).toFixed(3)})"></i><span class="num">${show(v)}</span></div>`;
-  const row = r => `<div class="brow" title="${esc(r.tip)}"><span>${esc(r.label)}</span><div>${bar(r.value)}${r.second === undefined ? '' : bar(r.second, true)}</div></div>`;
+  const bar = (v, two, mine) => `<div class="track"><i class="${two ? 'two' : mine ?? tone}" style="width:calc((100% - 5em) * ${(v / max).toFixed(3)})"></i><span class="num">${show(v)}</span></div>`;
+  const row = r => `<div class="brow" title="${esc(r.tip)}"><span>${esc(r.label)}</span><div>${bar(r.value, false, r.tone)}${r.second === undefined ? '' : bar(r.second, true)}</div></div>`;
   return `<div class="bars">${rows.slice(0, first).map(row).join('')}</div>${rows.length > first ? `<details><summary>${rows.length - first} more</summary><div class="bars">${rows.slice(first).map(row).join('')}</div></details>` : ''}`;
 }
 
@@ -464,43 +574,12 @@ function hours(points, spell) {
     <div class="hdays" aria-hidden="true">${days.map(d => `<span>${nice(d)}</span>`).join('')}</div>`;
 }
 
-async function renderWarehouse() {
-  const w = await api('GET', 'warehouse');
-  const asked = Object.fromEntries(w.asRequestedBySupplier.map(r => [r.label, r])), down = (a, b) => b.value - a.value;
-  const suppliers = w.onTimeBySupplier.map(r => ({ label: r.label, value: pct(r), second: pct(asked[r.label]), tip: `${r.label}: of ${r.whole} deliveries, ${r.part} by the promised day, ${asked[r.label].part} by the date on our order` })).sort((a, b) => a.value - b.value);
-  const revenue = w.revenueByBasket.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${usd(r.value, true)}` })).sort(down);
-  const old = w.tooOldByItem.map(r => ({ label: r.label, value: pct(r), tip: `${r.label}: ${n(r.part)} of ${n(r.whole)} units` })).sort(down);
-  const stores = w.lateByStore.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${s(r.value, 'late order')}` })).sort(down);
-  const spell = w.spells[0], part = (title, text, body, cls = '') => `<section class="part ${cls}"><h2>${title}</h2><p class="soft">${text}</p>${body}</section>`;
-  const alert = spell ? `<p class="alert"><b class="hot">Damp air ${spell.startsAt.slice(0, 10) <= w.today ? 'now' : 'from ' + nice(spell.startsAt) + ' ' + spell.startsAt.slice(11, 16)}:</b> ${s(spell.hours, 'hour')} in a row at 85% or more, peak ${Math.round(spell.peakHumidity)}%. Keep the dock doors shut and cover the cookies: ${s(w.cookieLots.lots, 'lot')}, ${s(w.cookieLots.units, 'unit')}. ${spell.issue ? `SCO issue ${esc(spell.issueStatus)}.` : ''}</p>`
-    : `<p class="alert">${w.humidity.length ? 'No damp spell in the next seven days.' : 'No weather readings for these days yet.'}</p>`;
-  $('#main').innerHTML = `
-    <section class="say"><div class="claim"><p class="eyebrow">The warehouse on ${nice(w.today)}</p>
-      <h1><span class="big num">${pct(w.tooOld).toFixed(1)}%</span><span class="l2">of our stock can no longer ship to a store</span><span class="l3">${n(w.tooOld.part)} of ${n(w.tooOld.whole)} units are past their date or under 21 days.</span></h1></div>
-      <ul class="facts"><li><b class="num huge">${n(w.lateOrders.value)}</b> store orders are late: not fully shipped, and the ship day we promised has passed.</li>
-        <li><b class="num huge">${pct(w.onTime).toFixed(1)}%</b> of supplier deliveries came by the day the supplier promised (${pct(w.asRequested).toFixed(1)}% by the date on our order).</li>
-        <li><b class="num huge">${usd(w.revenue.value)}</b> of store orders placed since Nov 20.</li>
-        <li class="soft">These numbers are SCO Business KPIs over analytics cubes. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</li></ul></section>
-    <section class="block air"><h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. The first page marks these days "damp air".</p>
-      ${hours(w.humidity, spell)}${alert}</section>
-    <div class="parts">
-      ${part('Which suppliers deliver late', 'Share of deliveries on time, worst first.', `<p class="legend"><span><i class="k p"></i>by the day the supplier promised</span><span><i class="k q"></i>by the date on our purchase order</span></p>${bars(suppliers, { max: 100, show: v => v.toFixed(1) + '%' })}
-        <p class="alert"><b class="hot">Call today:</b> ${s(sum(w.overdue, 'shipments'), 'truck')} on the road past the promised day. ${[...w.overdue].sort((a, b) => b.shipments - a.shipments).map(o => `${esc(o.name)} ${o.shipments}`).join(', ') || 'None'}.</p>`)}
-      ${part('Which lot do I pick next?', 'The oldest lot that may still ship to a store. Scanners can ask the same at <code>/lastcall/api/next-lot/PART007</code>.', `<form class="ask" data-form="nextlot">
-        <label>Item<select name="item">${w.items.map(i => `<option value="${esc(i.uid)}"${i.uid === 'PART007' ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
-        <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500"></label><button class="main">Find the lot</button></form><div class="answer" id="answer" aria-live="polite"></div>`)}
-    </div>
-    <div class="parts three">
-      ${part('Late orders by store', 'Our own promise to the store has passed.', bars(stores, { max: stores[0]?.value || 1, show: v => n(v), tone: 'act', first: 5 }))}
-      ${part('Too old for stores, by item', 'Share of units past their date or under 21 days.', bars(old, { max: 100, show: v => v.toFixed(0) + '%', first: 5 }))}
-      ${part('Revenue by basket', 'All store orders in the snapshot.', bars(revenue, { max: revenue[0]?.value || 1, show: v => usd(v), first: 5 }))}
-    </div>`;
-  await nextLot('PART007', '');
-}
-
 async function nextLot(item, qty) {
+  const path = `next-lot/${encodeURIComponent(item)}${qty ? `?qty=${encodeURIComponent(qty)}` : ''}`;
+  $('#curl').textContent = `curl "${new URL('api/' + path, location.href).href}"`;
   let a;
-  try { a = await api('GET', `next-lot/${encodeURIComponent(item)}${qty ? `?qty=${encodeURIComponent(qty)}` : ''}`); } catch (e) { $('#answer').innerHTML = `<p class="soft">${esc(e.message)}</p>`; return; }
+  try { a = await api('GET', path); } catch (e) { $('#answer').innerHTML = `<p class="soft">${esc(e.message)}</p>`; $('#json').textContent = JSON.stringify({ error: e.message }, null, 2); return; }
+  $('#json').textContent = JSON.stringify(a, null, 2);
   $('#answer').innerHTML = `${a.lot ? `<b class="pick">Lot ${esc(a.lot.lotNumber)}</b><p>${esc(a.name)}: ${s(a.lot.units, 'unit')}, expires ${nice(a.lot.expires)}, ${a.lot.daysLeft} days left.</p>` : `<b class="pick">${esc(a.message)}</b><p>${esc(a.name)}</p>`}
     ${a.pick?.length ? `<p>Take ${a.pick.map(p => `<b>${n(p.take)}</b> from ${esc(p.lotNumber)}`).join(', then ')}.${a.shortBy ? ` <span class="over">${s(a.shortBy, 'unit')} short.</span>` : ''}</p>` : ''}
     ${a.skipped.length ? `<p class="soft">Skipped: ${a.skipped.map(k => `${esc(k.lotNumber)} (${esc(k.why)}, ${nice(k.expires)})`).join(', ')}.</p>` : ''}`;
@@ -516,40 +595,229 @@ async function showSco(lot) {
   box.showModal();
 }
 
+/* ---------- 5 Next wave: the days before a lot lands on the stairs. One question at a time. ---------- */
+const subs = (step, list) => `<div class="subs" role="tablist">${list.map(([key, name, fig]) => `<button type="button" role="tab" data-act="sub" data-step="${step}" data-sub="${key}" aria-selected="${state.sub[step] === key}"><b>${name}</b><small class="num">${fig}</small></button>`).join('')}</div>`;
+
+async function renderNext() {
+  if (!state.line || state.stale.line || $('#main').dataset.step !== 'next') { state.line = await api('GET', 'next-in-line'); state.stale.line = false; }
+  const d = state.line, hold = sum(d.buying, 'holdCost'), most = Math.max(1, ...d.lots.map(l => l.units)), top = Math.max(1, ...d.buying.map(b => b.holdCost)), parts = missing(d.short);
+  const asked = d.holds.length, waiting = d.holds.some(h => h.waiting), heldValue = sum(d.holds, 'heldValue');
+  const orders = l => {
+    const list = shipments(l.orders), cnt = new Set(l.orders.map(o => o.order)).size;
+    if (!cnt) return '<span class="soft">No open store order can take it: an older lot covers them.</span>';
+    return `<details><summary>${s(cnt, 'store order')} to pack now, the oldest due ${nice(list[0].shipBy)}</summary><ul>${list.slice(0, 40).map(o => `<li>${esc(o.store)}: ${n(o.baskets)} ${esc(o.productName)}, ship by ${nice(o.shipBy)}</li>`).join('')}${list.length > 40 ? `<li>and ${list.length - 40} more lines</li>` : ''}</ul></details>`;
+  };
+  const views = {
+    hold: () => `<div><p><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}.</p>
+        ${waiting ? '' : hold > 0.5 ? `<p><button type="button" class="main" data-act="askholds">${asked ? 'Ask others for the rest' : 'Ask the suppliers to hold it back'}</button></p>` : ''}
+        ${heldValue ? `<p><b class="num huge safeText">${usd(heldValue)}</b> held back by ${s(d.holds.filter(h => h.held).length, 'supplier')}. Their purchase orders in SCO are smaller now.</p>` : ''}
+        ${held(d)}
+        <p class="soft">Needed is every open store order plus the whole demand plan to ${nice(d.until)}. Adding both overstates the need on purpose. Stock counts only for the days it can still ship to a store. Goods on the road count in full.</p></div>
+      <div class="scroll"><table><thead><tr><th>Item</th><th class="r wide">Good stock</th><th class="r wide">On the road</th><th class="r wide">Needed</th><th class="r wide">Ordered, not shipped</th><th class="r">Could be held back</th><th class="r">At cost</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>
+        ${d.buying.map(b => `<tr><td><b>${esc(b.name)}</b></td><td class="r wide">${n(b.stock)}</td><td class="r wide">${n(b.inTransit)}</td><td class="r wide">${n(b.need)}</td><td class="r wide">${n(b.onOrder)}</td><td class="r"><b>${n(b.canHold)}</b></td><td class="r">${usd(b.holdCost)}</td><td class="barcol" aria-hidden="true"><i style="width:${(100 * b.holdCost / top).toFixed(1)}%"></i></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td>${['stock', 'inTransit', 'need', 'onOrder'].map(k => `<td class="r wide">${n(sum(d.buying, k))}</td>`).join('')}<td class="r">${n(sum(d.buying, 'canHold'))}</td><td class="r">${usd(hold)}</td><td class="barcol"></td></tr></tfoot></table>
+        <p><a class="button" href="api/reports/purchase-orders.csv" download>purchase-orders.csv</a></p></div>`,
+    pack: () => `<section class="stairsish" aria-label="Lots by their last day to ship to a store">
+      <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins the Last call list the next day</span></p>
+      ${d.lots.filter(l => l.lastShipDay === d.today).map(l => `<div class="row"><div class="band has today"><span class="when"><b>${nice(l.lastShipDay)}</b><small>last day: today</small></span>
+        <span class="bar"><i class="c" style="width:${(100 * l.taken / most).toFixed(2)}%"></i><i class="o" style="width:${(100 * l.leftOver / most).toFixed(2)}%"></i></span><span class="drop num plain">${n(l.leftOver)}<small>left over</small></span></div>
+        <div class="under"><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}. Orders can take <b class="num">${n(l.taken)}</b>.</span> ${orders(l)}</div></div>`).join('')}
+      ${d.lots.filter(l => l.lastShipDay !== d.today).map(l => `<div class="nline"><b class="lday">${nice(l.lastShipDay)}</b><div><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}</span>${l.taken ? orders(l) : ''}</div><span class="num r">${l.leftOver ? `${n(l.leftOver)} left over` : '<span class="safeText">all can go</span>'}</span></div>`).join('')}
+      ${d.lots.length ? '<p class="soft under">These are days for store trucks. They leave on weekends too: a quarter of CrunchCo\'s past shipments did. Store orders are packed in order of ship day, oldest stock first.</p>' : '<p class="soft under">No lot crosses the line this week.</p>'}</section>`,
+    sell: () => (d.sellAhead.units ? `<p class="lead"><b class="num huge">${n(d.sellAhead.units)} units</b> still ship to stores today, but no open order and no demand plan to ${nice(d.until)} uses them before they get too old. They cost us ${usd(d.sellAhead.cost)}. Offer them now: buyers pay more for longer dates.</p>
+      <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th class="wide">First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div>` : '<p class="lead">Nothing to sell ahead: every good unit is spoken for.</p>'),
+    trucks: () => (parts.length ? `<p class="soft lead">These parts ran out. Every basket that waits for one also holds back ageing stock that would go out with it.</p>
+      <ul class="calledlist parts2">${parts.map(m => `<li><div><b class="pick">${esc(m.name)}: ${n(m.needed)} missing</b>${m.trucks.slice(0, 4).map(k => `${n(k.units)} from <b>${esc(k.supplier)}</b>, promised ${nice(k.promised)}${k.late ? ' <span class="late">late</span>' : ''}`).join('<br>') || 'Nothing on the road.'}
+        <br><span class="soft">Waiting for it: ${m.baskets.map(x => `${n(x.baskets)} ${esc(x.product)}`).join(', ')}.</span></div></li>`).join('')}</ul>` : '<p class="lead">No basket waits for a missing part.</p>')
+  };
+  if (!views[state.sub.next]) state.sub.next = 'hold';
+  stage('next', `<div class="stage"><header class="shd">${head('next', 'Before the next lots get too old', `${n(sum(d.lots, 'units'))} more units get too old for stores in the next 7 days. Four things can be done about it today.`)}
+    ${subs('next', [['hold', 'Hold back', waiting ? 'waiting for answers' : asked ? `${usd(heldValue)} held` : usd(hold)], ['pack', 'Pack now', `${n(sum(d.lots, 'taken'))} units`], ['sell', 'Sell ahead', `${n(d.sellAhead.units)} units`], ['trucks', 'Trucks to call', s(parts.length, 'part')]])}</header>
+    <div class="body view${state.sub.next === 'hold' ? ' cols2 hold2' : ''}" role="tabpanel">${views[state.sub.next]()}</div><footer class="nxt">${foot('next', asked && !waiting)}</footer></div>`);
+}
+
+/* ---------- 6 The round: seven gauges from SCO's KPI engine. One is looked at closely at a time. ---------- */
+const GAUGES = [
+  ['tooOld', 'Too old for stores', 'stock'], ['toDecide', 'Lots to decide', 'stock'],
+  ['onTime', 'On time, as promised', 'suppliers'], ['asRequested', 'On time, as we ordered', 'suppliers'],
+  ['lateOrders', 'Late store orders', 'orders'], ['revenue', 'Store orders', 'orders'], ['damp', 'Damp spells ahead', 'air']];
+const AGES = [['Expired', 'x', 'Past the date'], ['TooOld', 'o', 'Too old for stores'], ['NextInLine', 't', 'Crosses the line within 7 days'], ['Good', 'g', 'Good for stores']];
+
+function meter(k) {
+  if (!has(k.warningThreshold)) return k.whole ? `<span class="meter plain" aria-hidden="true"><i style="width:${pct(k).toFixed(1)}%"></i></span>` : '';
+  const top = Math.max(k.value, k.warningThreshold) * 1.2 || 1, at = v => (100 * v / top).toFixed(1) + '%';
+  return `<span class="meter" aria-hidden="true"><i style="width:${at(k.value)}"></i><u style="left:${at(k.watchingThreshold)}"></u><u class="warn" style="left:${at(k.warningThreshold)}"></u></span>`;
+}
+
+function fromBox(w, fields, cubes) {
+  const one = f => {
+    const k = w.kpis.find(x => x.field === f), sp = k.deepseeKpiSpec;
+    return `<li><b>${esc(k.label)}</b> is the SCO Business KPI <code>${esc(k.name)}</code>: cube <code>${esc(sp.cube)}</code>, measure <code>${esc(sp.kpiMeasure)}</code>${sp.kpiConditions?.length ? `, where <code>${esc(sp.kpiConditions.join(' AND '))}</code>` : ''}.${has(k.warningThreshold) ? ` SCO watches it from ${n(k.watchingThreshold)} and warns from ${n(k.warningThreshold)}${k.issueKpi ? ', and raises an issue for each' : ''}.` : ''}</li>`;
+  };
+  return `<details class="from"><summary>Where these numbers come from</summary><ul>${fields.map(one).join('')}
+    ${cubes.map(([f, title]) => `<li><b>${title}</b>, asked from the cube: <code>${esc(w.sources[f].mdx)}</code></li>`).join('')}
+    <li>All seven KPIs with their thresholds: <a href="api/reports/kpis.csv" download>kpis.csv</a>. The same cubes feed the <a href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard">IRIS BI dashboard</a> (SCO login).</li></ul></details>`;
+}
+
+/* Units by the date on the pack, one bar a day, on a true time axis. The axis stops 12 weeks out; what is dated later is said in words. */
+function expiryChart(w, storeDays) {
+  const all = w.expiryByDay.filter(r => r.units > 0), end = plus(w.today, 84), rows = all.filter(r => r.day <= end), later = all.filter(r => r.day > end);
+  if (!rows.length) return '';
+  const day0 = asDate(rows[0].day), days = Math.round((asDate(rows.at(-1).day) - day0) / 864e5) + 1, top = Math.max(...rows.map(r => r.units));
+  const x = iso => 100 * Math.round((asDate(iso) - day0) / 864e5) / days, limit = plus(w.today, storeDays);
+  const band = iso => (iso < w.today ? 'x' : iso < limit ? 'o' : iso < plus(limit, 7) ? 't' : 'g');
+  return `<div class="chart"><div class="exp" role="img" aria-label="Units in stock by the date on the pack, ${nice(rows[0].day)} to ${nice(rows.at(-1).day)}">
+      ${rows.map(r => `<i class="${band(r.day)}" style="left:${x(r.day).toFixed(2)}%;width:calc(${(100 / days).toFixed(2)}% - 1px);height:${Math.max(3, 100 * r.units / top).toFixed(1)}%" data-tip="Date on the pack ${nice(r.day)}: ${s(r.lots, 'lot')}, ${s(r.units, 'unit')}, ${usd(r.cost)} at cost"></i>`).join('')}
+      <span class="vline" style="left:${x(w.today).toFixed(2)}%"><em>today</em></span><span class="vline" style="left:${x(limit).toFixed(2)}%"><em>stores need ${storeDays} days</em></span></div>
+    <div class="expaxis" aria-hidden="true"><span>${nice(rows[0].day)}</span><span>${nice(rows.at(-1).day)}</span></div>
+    <p class="readout soft">Point at a bar for the day, its lots and its units.${later.length ? ` Not drawn: ${s(sum(later, 'units'), 'unit')} in ${s(sum(later, 'lots'), 'lot')} dated after ${nice(end)}.` : ''}</p></div>`;
+}
+
+function trucks(w, name) {
+  const mine = w.overdueLines.filter(l => l.supplier === name), ships = new Map();
+  for (const l of mine) (ships.get(l.shipment) || ships.set(l.shipment, { promised: l.promised, lines: [] }).get(l.shipment)).lines.push(l);
+  const on = w.onTimeBySupplier.find(r => r.label === name), asked = w.asRequestedBySupplier.find(r => r.label === name);
+  return `<div class="detail"><h3>${esc(name)}</h3><p>${n(on.part)} of ${n(on.whole)} deliveries came by the day they promised, ${n(asked.part)} by the date on our order.
+      ${ships.size ? `<b class="hot">${s(ships.size, 'truck')} overdue now.</b>` : 'No truck is overdue now.'}</p>
+    ${ships.size ? `<ul class="overdue">${[...ships.values()].map(x => `<li><b class="num">${nice(x.promised)}</b><span>${x.lines.map(l => `${n(l.units)} ${esc(l.item)}`).join(', ')}</span></li>`).join('')}</ul>` : ''}</div>`;
+}
+
+function panel(w, p) {
+  const key = state.sub.round, down = (a, b) => b.value - a.value, spell = w.spells[0];
+  if (key === 'stock') {
+    const ages = AGES.map(([label, cls, name]) => ({ ...(w.stockByAge.find(r => r.label === label) || { lots: 0, units: 0, cost: 0 }), cls, name })), all = sum(ages, 'units') || 1;
+    const old = w.tooOldByItem.map(r => ({ label: r.label, value: pct(r), tip: `${r.label}: ${n(r.part)} of ${n(r.whole)} units` })).sort(down);
+    return `<h2>Stock, by how long it has left</h2><p class="soft">All ${n(w.tooOld.whole)} units in the building. ${p.lots.length ? `<a href="#decide">${s(p.lots.length, 'lot')} wait for a decision in step 2.</a>` : 'Every lot that is too old has a place to go.'}</p>
+      <div class="agebar" role="img" aria-label="${ages.map(a => `${a.name}: ${n(a.units)} units`).join(', ')}">${ages.map(a => `<i class="${a.cls}" style="flex:${a.units / all}"></i>`).join('')}</div>
+      <ul class="agekey">${ages.map(a => `<li><i class="k ${a.cls}"></i><span>${a.name}</span><b class="num">${n(a.units)}</b><small class="num">${s(a.lots, 'lot')}, ${usd(a.cost)}</small></li>`).join('')}</ul>
+      <h3>By the date on the pack</h3>${expiryChart(w, p.storeDays)}
+      <h3>Too old for stores: the six worst items</h3><div class="two">${bars(old.slice(0, 6), { max: 100, show: v => v.toFixed(0) + '%' })}</div>
+      ${fromBox(w, ['tooOld', 'toDecide'], [['stockByAge', 'Stock by age'], ['expiryByDay', 'By the date on the pack']])}`;
+  }
+  if (key === 'suppliers') {
+    const asked = Object.fromEntries(w.asRequestedBySupplier.map(r => [r.label, r])), late = Object.fromEntries(w.overdue.map(o => [o.name, o.shipments]));
+    const rows = w.onTimeBySupplier.map(r => ({ label: r.label, value: pct(r), second: pct(asked[r.label]), late: late[r.label] || 0 })).sort((a, b) => a.value - b.value);
+    if (!rows.some(r => r.label === state.supplier)) state.supplier = [...rows].sort((a, b) => b.late - a.late)[0]?.label;
+    const bar = (v, two) => `<span class="track"><i class="${two ? 'two' : ''}" style="width:calc((100% - 5em) * ${(v / 100).toFixed(3)})"></i><span class="num">${v.toFixed(1)}%</span></span>`;
+    return `<h2>Which suppliers deliver late</h2><p class="soft">Share of deliveries on time, worst first. Press a supplier for its overdue trucks.</p>
+      <p class="legend"><span><i class="k p"></i>by the day the supplier promised</span><span><i class="k q"></i>by the date on our purchase order</span></p>
+      <div class="cols2 sup2"><div class="bars pickable">${rows.map(r => `<button type="button" class="brow" data-act="supplier" data-name="${esc(r.label)}" aria-pressed="${r.label === state.supplier}"><span>${esc(r.label)}${r.late ? `<small class="hot num">${s(r.late, 'truck')} overdue</small>` : ''}</span><span>${bar(r.value)}${bar(r.second, true)}</span></button>`).join('')}</div>
+      ${state.supplier ? trucks(w, state.supplier) : ''}</div>
+      <p class="alert"><b class="hot">Call today:</b> ${s(sum(w.overdue, 'shipments'), 'truck')} on the road past the promised day. <a href="api/reports/suppliers.csv" download>suppliers.csv</a></p>
+      ${fromBox(w, ['onTime', 'asRequested'], [])}`;
+  }
+  if (key === 'orders') {
+    const stores = w.lateByStore.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${s(r.value, 'late order')}` })).sort(down);
+    const revenue = w.revenueByBasket.map(r => ({ label: r.label, value: r.value, tip: `${r.label}: ${usd(r.value, true)}` })).sort(down);
+    const states = ['Late', 'Open', 'Shipped'].map(label => w.ordersByState.find(r => r.label === label)).filter(Boolean), most = Math.max(1, ...states.map(r => r.orders));
+    return `<h2>Store orders</h2><p class="soft">Late means not fully shipped, and the ship day we promised the store has passed.</p>
+      ${bars(states.map(r => ({ label: `${r.label === 'Late' ? 'Late' : r.label === 'Open' ? 'Open, still in time' : 'Shipped'}, ${usd(r.value)}`, value: r.orders, tip: `${r.label}: ${n(r.orders)} orders, ${usd(r.value, true)}`, tone: r.label === 'Late' ? 'act' : '' })), { max: most, show: v => n(v) })}
+      <div class="cols2 ord2"><div><h3>Late orders by store</h3>${bars(stores.slice(0, 6), { max: stores[0]?.value || 1, show: v => n(v), tone: 'act' })}</div>
+      <div><h3>Revenue by basket</h3>${bars(revenue.slice(0, 6), { max: revenue[0]?.value || 1, show: v => usd(v) })}</div></div>
+      ${fromBox(w, ['lateOrders', 'revenue'], [['ordersByState', 'Orders by state']])}`;
+  }
+  if (key === 'air') {
+    return `<h2>Humidity outside the warehouse, hour by hour</h2><p class="soft">Twelve damp hours in a row open one SCO issue. Step 2 marks those days "damp air".</p>
+      ${hours(w.humidity, spell)}
+      ${spell ? `<p class="alert"><b class="hot">Damp air ${spell.startsAt.slice(0, 10) <= w.today ? 'now' : 'from ' + nice(spell.startsAt) + ' ' + spell.startsAt.slice(11, 16)}:</b> ${s(spell.hours, 'hour')} in a row at 85% or more, peak ${Math.round(spell.peakHumidity)}%. Keep the dock doors shut and cover the cookies: ${s(w.cookieLots.lots, 'lot')}, ${s(w.cookieLots.units, 'unit')}. ${spell.issue ? `SCO issue ${esc(spell.issueStatus)}.` : ''}</p>`
+      : `<p class="alert">${w.humidity.length ? 'No damp spell in the next seven days.' : 'No weather readings for these days yet.'}</p>`}
+      ${fromBox(w, ['damp'], [])}`;
+  }
+  return `<h2>Which lot do I pick next?</h2><p class="soft">The oldest lot that may still ship to a store. A scanner or another system asks the same question over the API.</p>
+    <form class="ask" data-form="nextlot"><label>Item<select name="item">${w.items.map(i => `<option value="${esc(i.uid)}"${i.uid === (state.item || 'PART007') ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}</select></label>
+      <label>Units needed (optional)<input name="qty" type="number" min="1" step="1" placeholder="for example 3500" value="${esc(state.qty || '')}"></label><button class="main">Find the lot</button></form>
+    <div class="cols2 pick2"><div class="answer" id="answer" aria-live="polite"></div><div><p class="curl" id="curl"></p><pre class="json" id="json" tabindex="0" aria-label="The answer as JSON"></pre></div></div>
+    <p class="soft">Every route, with examples to try: <a href="docs">the API page</a>, made by the app from its own REST class.</p>`;
+}
+
+async function renderRound(p) {
+  if (!state.wh || state.stale.wh || $('#main').dataset.step !== 'warehouse') { state.wh = await api('GET', 'warehouse'); state.stale.wh = false; }
+  const w = state.wh, spell = w.spells[0];
+  if (!['stock', 'suppliers', 'orders', 'air', 'pick'].includes(state.sub.round)) state.sub.round = 'stock';
+  const value = { tooOld: pct(w.tooOld).toFixed(1) + '%', toDecide: n(w.toDecide.value), onTime: pct(w.onTime).toFixed(1) + '%', asRequested: pct(w.asRequested).toFixed(1) + '%', lateOrders: n(w.lateOrders.value), revenue: usd(w.revenue.value), damp: n(w.damp.value) };
+  const under = { tooOld: `${n(w.tooOld.part)} of ${n(w.tooOld.whole)} units`, toDecide: 'one SCO issue each', onTime: `${n(w.onTime.part)} of ${n(w.onTime.whole)} deliveries`, asRequested: `${n(w.asRequested.part)} of ${n(w.asRequested.whole)} deliveries`, lateOrders: 'ship day passed', revenue: 'since Nov 20', damp: spell ? `from ${nice(spell.startsAt)}` : 'none ahead' };
+  const gauge = ([field, name, to]) => {
+    const k = w.kpis.find(x => x.field === field), lv = level(k);
+    return `<button type="button" class="gauge ${lv.key}" data-act="gauge" data-to="${to}" data-field="${field}" aria-pressed="${state.sub.round === to && (state.gauge || 'tooOld') === field}"><span class="gl">${name}</span><b class="gv num">${value[field]}</b><small class="num">${under[field]}</small>
+      ${meter(k)}${lv.text ? `<span class="gs"><i class="dot"></i>${lv.text}</span>` : ''}</button>`;
+  };
+  stage('warehouse', `<div class="stage"><header class="shd">${head('warehouse', 'The round', 'Seven gauges, read from SCO Business KPIs. Press one to look closer.')}</header>
+    <div class="body cols2 round2"><div class="gauges">${GAUGES.map(gauge).join('')}
+      <button type="button" class="gauge plain ask" data-act="gauge" data-to="pick" data-field="pick" aria-pressed="${state.sub.round === 'pick'}"><span class="gl">Which lot do I pick next?</span><small>ask it like a scanner would</small></button></div>
+    <section class="panel" id="panel">${panel(w, p)}</section></div>
+    <footer class="nxt">${foot('warehouse', true)}</footer></div>`);
+  if (state.sub.round === 'pick') await nextLot(state.item || 'PART007', state.qty || '');
+}
+
+/* ---------- 7 Close the day: what was done, what to take away, and tomorrow ---------- */
+const REPORTS = [['plan.csv', 'The plan', 'every lot too old for stores, door by door, open or approved'], ['pull-sheet.csv', 'Pull sheet', 'what is approved, by door and by day'],
+  ['purchase-orders.csv', 'Purchase orders', 'what each item needs and what could be held back'], ['suppliers.csv', 'Suppliers', 'on time by both dates, trucks overdue, what they hold back'],
+  ['kpis.csv', 'KPIs', 'the seven SCO Business KPIs with their thresholds']];
+
+function renderClose(p) {
+  const t = p.totals, w = t.wait, d = state.line, moved = p.decided.filter(x => x.status === 'gone').length;
+  const waits = sum(p.doors.map(x => x.waiting), 'units'), yes = sum(p.doors.map(x => x.agreed), 'units');
+  const rows = [
+    ['Approved', s(p.decided.length, 'lot'), p.decided.length ? `${back(t.decidedCash)} if they all say yes` : 'nothing yet', 'decide'],
+    ['Still open', s(p.lots.length, 'lot'), p.lots.length && w.cash > 0.5 ? `<span class="hot num">${usd(w.cash)}</span> of the plan is gone by ${weekday(w.until)}` : p.lots.length ? `they can wait until ${weekday(w.until)}` : 'every lot has a place to go', 'decide'],
+    ['Buyers', yes ? `${n(yes)} units agreed` : 'no yes so far', waits ? `${n(waits)} units still wait for an answer` : yes ? `${usd(t.agreedCash)} agreed` : 'nobody was asked', 'ask'],
+    ['Left the building', `${n(moved)} of ${s(p.decided.length, 'lot')}`, p.decided.some(x => x.late) ? '<span class="hot">some should have left already</span>' : '', 'load'],
+    ['Suppliers', d ? (d.holds.length ? `${usd(sum(d.holds, 'heldValue'))} held back` : 'not asked') : '', d ? (d.holds.length ? `of ${usd(sum(d.holds, 'askedValue'))} asked` : `${usd(sum(d.buying, 'holdCost'))} could be held back`) : '', 'next'],
+    ['SCO issues', `${n(p.sco.closed)} closed`, `${n(p.sco.open)} still open`, 'warehouse']];
+  stage('close', `<div class="stage"><header class="shd">${head('close', `Close ${weekday(p.today)}`, 'The day on one page, the files to take away, and then the next working day.')}</header>
+    <div class="body cols2 close2"><section><h2>The day so far</h2>
+      <ul class="daylist">${rows.map(([what, big, small, to]) => `<li><a href="#${STEPS.find(x => x.key === to).hash}"><span class="soft">${what}</span><b class="num">${big}</b><small>${small}</small></a></li>`).join('')}</ul></section>
+    <section><h2>Take it with you</h2>
+      <div class="go1"><button type="button" class="main" data-act="printday">Print the day report, or save it as PDF</button></div>
+      <ul class="files">${REPORTS.map(([file, name, text]) => `<li><a class="button" href="api/reports/${file}" download>${file}</a><span><b>${name}</b>: ${text}</span></li>`).join('')}</ul>
+      <p class="soft">The CSV files open in a spreadsheet. Each is made from the same API answer as the page, so they can not disagree. Other systems read the same numbers: <a href="docs">the API page</a>.</p></section></div>
+    <footer class="nxt"><span class="soft">${p.lots.length && w.cash > 0.5 ? `Going on costs ${usd(w.cash)}: ${s(dueLots(p).length, 'lot')} are still due.` : 'Nothing is lost by going on.'}</span><button type="button" id="fwd"${p.lots.length && w.cash > 0.5 ? '' : ' class="main"'} data-act="forward">Go to ${nice(w.until)}</button></footer></div>`);
+}
+
 /* ---------- Wiring ---------- */
+const RENDER = { morning: renderMorning, decide: renderDecide, ask: renderAsk, load: renderLoad, next: renderNext, warehouse: renderRound, close: renderClose };
+
 async function load() {
-  const tab = location.hash.slice(1), was = state.tab;
-  state.tab = ['next', 'warehouse'].includes(tab) ? tab : 'lastcall';
-  document.querySelectorAll('nav a').forEach(a => (a.dataset.tab === state.tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  const hash = location.hash.slice(1), step = STEPS.find(x => x.hash === hash) || STEPS[0], was = state.tab;
+  state.tab = step.key;
+  state.seen[step.key] = true;
+  sessionStorage.seen = JSON.stringify(state.seen);
+  document.querySelectorAll('#sheet .step').forEach(a => (a.dataset.step === state.tab ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current')));
   try {
     state.plan = await api('GET', 'plan');
-    const p = state.plan, w = p.totals.wait;
+    const p = state.plan;
+    state.news = p.news;
     $('#today').textContent = nice(p.today);
-    $('#fwd').textContent = `Go to ${nice(w.until)}`;
-    $('#fwd').hidden = state.tab !== 'lastcall';
-    $('#restart').hidden = p.today === SNAPSHOT && !p.decided.length;
+    $('#restart').hidden = p.today === SNAPSHOT && !p.decided.length && !state.line?.holds.length;
     if (p.today === SNAPSHOT) state.gone = [];
     sessionStorage.gone = JSON.stringify(state.gone);
-    if (state.tab !== was) $('#main').innerHTML = '';
-    if (state.tab === 'lastcall') { renderLastCall(); background(p.today); }
-    else if (state.tab === 'next') await renderNext();
-    else await renderWarehouse();
+    if (state.tab !== was) $('#main').dataset.step = '';
+    sheet(p);
+    await RENDER[state.tab](p);
+    sheet(p);
+    if ($('#assume').open) { prices(p); facts(p); }
+    refresh();
   } catch (e) {
-    $('#main').innerHTML = `<p class="alert">${esc(e.message)}</p>`;
+    $('#main').dataset.step = '';
+    $('#main').innerHTML = `<p class="alert" style="margin:30px var(--pad)">${esc(e.message)}</p>`;
   }
 }
 
-/* The two things the first page borrows from the others. They load after it, so the list never waits for them. */
-async function background(day) {
-  if (state.extra === day) return;
-  state.extra = day;
+/* What the sheet borrows from steps 5 and 6. It loads after the step in view, so no step waits for it. */
+async function refresh() {
+  if (state.refreshing) return;
+  const jobs = [];
+  if (!state.line || state.stale.line) jobs.push(api('GET', 'next-in-line').then(d => { state.line = d; state.stale.line = false; }));
+  if (!state.wh || state.stale.wh) jobs.push(api('GET', 'warehouse').then(w => { state.wh = w; state.stale.wh = false; }));
+  if (!jobs.length) return;
+  state.refreshing = true;
   try {
-    const [line, wh] = await Promise.all([api('GET', 'next-in-line'), api('GET', 'warehouse')]);
-    if (state.plan.today !== day) return;
-    state.held = sum(line.buying, 'holdCost');
-    state.wh = wh;
-    if (state.tab === 'lastcall') { say(state.plan); stairs(state.plan); }
-  } catch { state.extra = null; }
+    await Promise.all(jobs);
+    sheet(state.plan);
+    $('#restart').hidden = state.plan.today === SNAPSHOT && !state.plan.decided.length && !state.line.holds.length;
+    if (state.tab === 'decide' && $('#stairs')) stairs(state.plan);
+    if (state.tab === 'close') renderClose(state.plan);
+  } catch { /* the next load tries again */ } finally { state.refreshing = false; }
 }
 
 async function run(work) {
@@ -595,12 +863,12 @@ async function clip(text) {
 
 /* While somebody still has to answer, look every few seconds. Never while Sam is typing. */
 async function listen() {
-  const p = state.plan, first = state.tab === 'lastcall', seen = first ? p?.news : state.line?.news;
-  const waits = first ? p?.doors.some(d => d.waiting.lines) : state.tab === 'next' && state.line?.holds.some(h => h.waiting);
+  const p = state.plan, waits = p?.doors.some(d => d.waiting.lines) || state.line?.holds.some(h => h.waiting);
   if (document.hidden || state.busy || state.editing || !waits) return;
   let news;
   try { news = await api('GET', 'news'); } catch { return; }
-  if (news.count === seen || state.busy || state.editing || state.plan !== p) return;
+  if (news.count === state.news || state.busy || state.editing || state.plan !== p) return;
+  state.stale = { line: true, wh: true };
   await load();
   const maker = state.line?.holds.find(h => 'supplier:' + h.supplier === news.channel);
   if (maker) toast(news.accepted ? `${maker.name} holds back ${n(news.accepted)} of ${n(news.asked)} units.` : `${maker.name} says it is too late.`);
@@ -608,6 +876,7 @@ async function listen() {
 }
 
 const many = d => `${s(d.length, 'lot')} approved, ${back(Math.round(sum(d, 'cash') * 100) / 100)}. ${s(d.length, 'SCO issue')} closed.`;
+const smooth = () => (calm.matches ? 'auto' : 'smooth');
 const acts = {
   open: b => { const uid = b.dataset.lot; state.open = state.open === uid ? null : uid; state.editing = null; dayPanel(state.plan); $(`[data-act=open][data-lot="${uid}"]`)?.focus({ preventScroll: true }); },
   group: b => { const key = b.dataset.group; state.groups[key] = b.getAttribute('aria-expanded') !== 'true'; state.open = state.editing = null; dayPanel(state.plan); $(`[data-act=group][data-group="${key}"]`)?.focus({ preventScroll: true }); },
@@ -617,23 +886,28 @@ const acts = {
     Object.assign(state, { open: null, editing: null, showLots: true, groups: { ...state.groups, go: false, ask: true } });
     stairs(state.plan);
     dayPanel(state.plan);
-    const head = $('[data-act=group][data-group=ask]');
-    head.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
-    head.focus({ preventScroll: true });
+    const first = $('[data-act=group][data-group=ask]');
+    first.scrollIntoView({ block: 'center', behavior: smooth() });
+    first.focus({ preventScroll: true });
   },
   gone: b => run(async () => { await api('POST', 'decisions/gone', { decision: b.dataset.id, gone: b.checked }); await load(); $(`[data-act=gone][data-id="${b.dataset.id}"]`)?.focus({ preventScroll: true }); }),
   sco: b => run(() => showSco(b.dataset.lot)),
   closedialog: () => $('#dialog').close(),
+  assume: () => { prices(state.plan); facts(state.plan); $('#assume').showModal(); },
+  toprices: () => { acts.assume(); $('#change').open = true; },
+  closeassume: () => $('#assume').close(),
   print: () => printSheet(),
-  sheet: () => { state.sheetAll = !state.sheetAll; called(state.plan); $('[data-act=sheet]')?.focus({ preventScroll: true }); },
+  printday: () => { $('#print').innerHTML = dayReport(state.plan, state.line, state.wh); window.print(); },
+  preview: b => { state.preview = b.dataset.key; renderAsk(state.plan); $(`[data-act=preview][data-key="${b.dataset.key}"]`)?.focus({ preventScroll: true }); },
+  sub: b => { state.sub[b.dataset.step] = b.dataset.sub; run(async () => { await RENDER[state.tab](state.plan); $(`[data-act=sub][data-sub="${b.dataset.sub}"]`)?.focus({ preventScroll: true }); }); },
+  gauge: b => { state.sub.round = b.dataset.to; state.gauge = b.dataset.field; run(async () => { await renderRound(state.plan); $(`[data-act=gauge][data-field="${b.dataset.field}"]`)?.focus({ preventScroll: true }); if (narrow.matches) $('#panel').scrollIntoView({ block: 'start', behavior: smooth() }); }); },
+  supplier: b => { state.supplier = b.dataset.name; $('#panel').innerHTML = panel(state.wh, state.plan); $(`[data-act=supplier][data-name="${CSS.escape(b.dataset.name)}"]`)?.focus({ preventScroll: true }); },
   link: async b => { await clip(new URL(`door.html#${b.dataset.key}`, location.href).href); toast(`Copied: the page for ${b.dataset.who}.`); },
   askholds: () => run(async () => {
     const r = await api('POST', 'holds', {});
     await load();
     toast(`${s(r.suppliers, 'supplier')} asked to hold back ${n(r.units)} units. ${s(r.suppliers, 'SCO issue')} opened.`);
-    $('#held')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
   }),
-  toheld: () => $('#held')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }),
   undoholds: () => run(async () => { await api('POST', 'holds/undo', {}); await load(); toast('The purchase orders are as they were.'); }),
   approveback: () => run(() => approve({ lots: state.plan.lots.filter(l => l.back).map(l => l.lot) }, many)),
   copy: async b => {
@@ -649,11 +923,12 @@ const acts = {
     stairs(state.plan);
     dayPanel(state.plan);
     $(`#stairs .band[data-day="${state.sel}"]`)?.focus({ preventScroll: true });
-    if (narrow.matches) $('#day').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    if (narrow.matches) $('#day').scrollIntoView({ block: 'nearest', behavior: smooth() });
+    else $('#day').scrollTop = 0;
   },
   approve: b => run(() => approve({ lots: [b.dataset.lot] }, d => `Approved. ${d[0].summary}. SCO issue closed.`)),
   approveall: b => run(() => approve({ lots: state.plan.lots.filter(l => l.actBy === b.dataset.day).map(l => l.lot) }, many)),
-  approvedue: () => run(() => approve({ lots: state.plan.lots.filter(l => l.actBy < state.plan.totals.wait.until).map(l => l.lot) }, many)),
+  approvedue: () => run(() => approve({ lots: dueLots(state.plan).map(l => l.lot) }, many)),
   undo: b => run(async () => {
     const ids = b.dataset.ids.split(',');
     await api('POST', 'decisions/undo', { decisions: ids });
@@ -669,15 +944,20 @@ const acts = {
   },
   savesplit: b => run(() => approve({ lot: b.dataset.lot, split: Object.fromEntries(Object.entries(state.split).filter(([, u]) => Number(u) > 0).map(([c, u]) => [c, Number(u)])) },
     d => `Your split is saved. ${d[0].summary}. SCO issue closed.`)),
-  toprices: () => { $('#change').open = true; $('#prices')?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); },
   resetprices: () => run(async () => { await api('POST', 'channels/reset', {}); await load(); toast('The start values are back.'); }),
-  startover: () => run(async () => { await api('POST', 'reset', {}); Object.assign(state, { editing: null, open: null, sel: null, gone: [], groups: {}, loaded: {}, shown: {}, sheetAll: false }); await load(); toast('Back to Fri Dec 11: no decisions, start values.'); }),
+  startover: () => run(async () => {
+    await api('POST', 'reset', {});
+    Object.assign(state, { editing: null, open: null, sel: null, gone: [], groups: {}, loaded: {}, shown: {}, seen: {}, preview: null, framed: null, line: null, wh: null });
+    if (location.hash) { location.hash = ''; await new Promise(done => setTimeout(done, 0)); }
+    await load();
+    toast('Back to Fri Dec 11: no decisions, start values.');
+  }),
   forward: () => run(async () => {
     const p = state.plan, w = p.totals.wait, cash = p.lots.length ? Math.max(0, w.cash) : 0, units = p.lots.length ? Math.max(0, w.units) : 0;
     await api('PUT', 'today', { today: w.until });
     state.gone.push({ from: p.today, to: plus(w.until, -1), cash, units });
-    state.editing = state.open = null;
-    state.sel = null;
+    Object.assign(state, { editing: null, open: null, sel: null, seen: {} });
+    if (location.hash) { location.hash = ''; await new Promise(done => setTimeout(done, 0)); }
     await load();
     toast(cash > 0 ? `${nice(p.today)} has passed. ${usd(cash)} of the plan is gone${units ? `, and ${n(units)} more units are too late for a normal food bank pickup` : ''}.` : `${nice(p.today)} has passed. Nothing was lost.`, { bad: cash > 0 });
   })
@@ -696,10 +976,15 @@ document.addEventListener('input', e => {
   state.split[e.target.dataset.put] = Number(e.target.value || 0);
   tally();
 });
+/* A chart says what is under the pointer in the line below it. */
+document.addEventListener('pointerover', e => {
+  const mark = e.target.closest?.('[data-tip]'), out = mark?.closest('.chart')?.querySelector('.readout');
+  if (out) out.textContent = mark.dataset.tip;
+});
 document.addEventListener('submit', e => {
   e.preventDefault();
   const form = e.target;
-  if (form.dataset.form === 'nextlot') run(() => nextLot(form.item.value, form.qty.value));
+  if (form.dataset.form === 'nextlot') { state.item = form.item.value; state.qty = form.qty.value; run(() => nextLot(state.item, state.qty)); }
   if (form.dataset.form === 'prices') {
     run(async () => {
       const channels = state.plan.channels.map(c => ({ uid: c.uid, payPercent: c.payPercent, costEach: c.costEach, minDaysLeft: c.minDaysLeft ?? '', weeklyLimit: c.weeklyLimit ?? '', active: c.active ? 1 : 0, bookDays: c.bookDays, minUnits: c.minUnits }));
@@ -715,7 +1000,7 @@ document.addEventListener('submit', e => {
     });
   }
 });
-narrow.addEventListener('change', () => { if (state.tab === 'lastcall' && state.plan) { stairs(state.plan); } });
-addEventListener('hashchange', () => { scrollTo(0, 0); load(); });
+narrow.addEventListener('change', () => { if (state.plan) load(); });
+addEventListener('hashchange', () => { if (!state.busy) load(); });
 setInterval(listen, 3000);
 load();

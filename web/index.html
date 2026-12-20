@@ -8,15 +8,18 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="app">
 <header class="top">
   <a class="mark" href="#">Last Call</a>
-  <nav aria-label="Parts of the app"><a href="#" data-tab="lastcall">Last call</a><a href="#next" data-tab="next">Next in line</a><a href="#warehouse" data-tab="warehouse">Warehouse</a></nav>
-  <div class="clock"><span id="today">Fri Dec 11</span><button type="button" id="fwd" data-act="forward">Go to Mon Dec 14</button><button type="button" id="restart" data-act="startover" hidden>Start over</button></div>
+  <span class="tagline">Sam's day, in order</span>
+  <div class="clock"><span id="today">Fri Dec 11</span><button type="button" id="restart" data-act="startover" hidden>Start over</button></div>
 </header>
-<main id="main"><p class="eyebrow" style="padding:40px var(--pad)">Reading the warehouse from SCO&hellip;</p></main>
-<footer class="foot"><span>CrunchCo snapshot of Fri Dec 11 2026. Stock, dates, orders and unit costs come from SCO.</span><a href="openapi.json">API</a></footer>
-<dialog id="dialog" aria-label="What SCO holds"></dialog>
+<div class="shell">
+  <nav id="sheet" aria-label="The day, step by step"></nav>
+  <main id="main"><p class="eyebrow" style="padding:40px var(--pad)">Reading the warehouse from SCO&hellip;</p></main>
+</div>
+<dialog id="dialog" aria-label="Details"></dialog>
+<dialog id="assume" aria-label="What the money rests on"><section id="prices"></section><section id="facts"></section><p class="end"><button type="button" data-act="closeassume">Close</button></p></dialog>
 <section id="print" aria-hidden="true"></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
