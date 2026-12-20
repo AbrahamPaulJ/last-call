@@ -143,7 +143,7 @@ XData Page [ MimeType = text/html ]
     a { color:var(--ink); text-underline-offset:3px }
     header { padding:18px clamp(14px,3vw,40px) 10px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 30px; align-items:end }
     h1 { margin:0; font:700 clamp(34px,5vw,58px)/.95 var(--cond); font-stretch:75%; text-transform:uppercase }
-    #about { grid-column:1; margin:6px 0 0; color:var(--soft); max-width:90ch }
+    #about { grid-column:1/-1; margin:6px 0 0; color:var(--soft) }
     .meta { grid-row:1; grid-column:2; margin:0; display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; color:var(--soft) }
     .meta a { display:inline-flex; align-items:center; min-height:44px }
     #find { grid-column:1/-1; margin-top:10px; width:min(100%,420px) }

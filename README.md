@@ -242,7 +242,7 @@ app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
 docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 ```
 
-66 tests, a bit over a minute. They start the app over, so your clicks are lost.
+80 tests, about a minute and a half. They start the app over, so your clicks are lost.
 
 - [test_numbers.py](tests/test_numbers.py) works out the numbers on the screen again from the raw CSV files, with separate code: the money for every day of waiting included.
 - [test_decisions.py](tests/test_decisions.py) approves, changes, undoes and moves the day through the API, and reads back what SCO holds.

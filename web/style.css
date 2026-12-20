@@ -330,7 +330,7 @@ a.button:hover{background:var(--night)}
 .scoline{display:flex;align-items:center;gap:10px;margin-top:auto;padding:14px 14px 4px var(--spad)}
 .scoline b{font:700 40px/1 var(--cond);font-stretch:75%}
 .scoline span{font-size:13.5px;line-height:1.25}
-.scoline small{display:block;color:var(--soft)}
+.scoline small{display:block;color:var(--soft);font-size:12.5px}
 .sheetlinks{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0;padding:0 14px 4px var(--spad);font-size:13.5px}
 .sheetlinks a{display:inline-flex;align-items:center;min-height:40px}
 .sheetlinks .link{font-size:13.5px;font-weight:400;text-align:left}
@@ -340,6 +340,7 @@ a.button:hover{background:var(--night)}
 .shd>div:first-child{flex:1 1 420px;min-width:0}
 .shd .subs{flex:1 1 100%}
 .shd .link{min-height:0}
+@media (max-width:899px){.shd .link{min-height:36px}}
 .shd h1{font-size:clamp(30px,3.3vw,48px);line-height:1}
 .shd .sub{margin:8px 0 0;max-width:92ch;font-size:15.5px;color:var(--soft)}
 .shd .go1{margin:0}

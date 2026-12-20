@@ -423,8 +423,9 @@ function renderAsk(p) {
   if (door && !narrow.matches) {
     $('#phonecap').innerHTML = `What the ${them(door.channel)} sees on their phone. You can answer as them, right here.`;
     if (state.framed?.key !== door.key || lines > state.framed.lines) {   // another buyer, or new lines were approved for this one: their page loads again
-      frame.src = 'about:blank';
-      setTimeout(() => { frame.src = `door.html#${door.key}`; }, 0);
+      const fresh = frame.cloneNode();   // a new frame, because changing only the part after # does not load their page again
+      fresh.src = `door.html#${door.key}`;
+      frame.replaceWith(fresh);
     }
     state.framed = { key: door.key, lines };
   }
@@ -472,6 +473,8 @@ function dayReport(p, d, w) {
     ${p.lots.length ? `<h3>Still open, by the day they must be decided</h3>${table([['Decide by'], ['Lots', 1], ['Units', 1], ['The plan gets', 1]], [...new Set(p.lots.map(l => l.actBy))].sort().map(day => { const mine = openOn(p, day); return [nice(day), n(mine.length), n(sum(mine, 'units')), usd(round(sum(mine, 'cash')))]; }))}` : ''}
     <h2>3. Asked</h2>
     ${table([['Who'], ['Units agreed', 1], ['Money agreed', 1], ['Units waiting', 1]], p.doors.map(x => [`The ${them(x.channel)}`, n(x.agreed.units), usd(x.agreed.cash), n(x.waiting.units)]))}
+    <h2>4. Loaded</h2>
+    <p>${p.decided.length ? `${n(p.decided.filter(x => x.status === 'gone').length)} of ${s(p.decided.length, 'approved lot')} ticked off as gone. The pull sheet for the floor prints from step 4.` : 'Nothing is approved, so nothing was loaded.'}</p>
     ${d ? `<h2>5. The next wave</h2><p>${usd(sum(d.buying, 'holdCost'))} of goods are on purchase orders that nothing needs before ${nice(plus(d.until, 1))}. ${d.holds.length ? `${s(d.holds.length, 'supplier')} asked, ${usd(sum(d.holds, 'heldValue'))} held back so far.` : 'No supplier has been asked yet.'} ${n(sum(d.lots, 'units'))} more units get too old for stores within 7 days.</p>
       ${table([['Item'], ['Good stock', 1], ['On the road', 1], ['Needed', 1], ['Ordered, not shipped', 1], ['Could be held back', 1], ['At cost', 1]], d.buying.filter(b => b.canHold).map(b => [esc(b.name), n(b.stock), n(b.inTransit), n(b.need), n(b.onOrder), n(b.canHold), usd(b.holdCost)]))}` : ''}
     ${w ? `<h2>6. The round</h2>${table([['SCO Business KPI'], ['Value', 1], ['Watching from', 1], ['Warning from', 1], ['State']], w.kpis.map(k => [esc(k.label), k.deepseeKpiSpec.valueType === 'percentage' && k.whole ? pct(k).toFixed(1) + '%' : k.field === 'revenue' ? usd(k.value) : n(k.value), has(k.watchingThreshold) ? n(k.watchingThreshold) : '', has(k.warningThreshold) ? n(k.warningThreshold) : '', level(k).text.split(':')[0]]))}
