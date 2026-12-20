@@ -144,9 +144,11 @@ class Handshake(unittest.TestCase):
     def test_their_page_tells_them_nothing_about_us(self):
         self.approve()
         key, _ = self.door("foodbank")
-        text = json.dumps(get("/doors/" + key)).lower()
-        for secret in ("cost", "grocer", "outlet", "cash", "payper", "issue"):
-            self.assertNotIn(secret, text)
+        page = get("/doors/" + key)
+        self.assertEqual(set(page), {"today", "channel", "name", "place", "lines"})
+        self.assertEqual({field for l in page["lines"] for field in l}, {"decision", "line", "lotNumber", "name", "units", "by", "expires", "askFirst", "agreed", "gone", "late", "each"})
+        self.assertEqual({l["each"] for l in page["lines"]}, {None})  # prices are for the grocer only
+        self.assertNotIn("grocer", json.dumps(page).lower())
 
     def test_a_new_start_makes_old_links_worthless(self):
         self.approve()

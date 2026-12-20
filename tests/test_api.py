@@ -15,7 +15,7 @@ CHANNEL = {"uid": str, "name": str, "payPercent": NUMBER, "costEach": NUMBER, "m
            "weeklyLimit": (int, type(None)), "note": str, "active": bool, "bookDays": int, "minUnits": int, "closed": list}
 TOTALS = {"stockUnits": int, "goodButTooOld": dict, "expired": dict, "exactlyOnLimit": int, "waiting": dict, "doNothing": NUMBER,
           "decidedCash": NUMBER, "agreedCash": NUMBER, "wait": dict, "askFirst": dict, "range": list, "notice": dict}
-NEXT = {"today": str, "until": str, "lots": list, "short": list, "buying": list, "sellAhead": dict}
+NEXT = {"today": str, "until": str, "lots": list, "short": list, "buying": list, "sellAhead": dict, "holds": list, "news": int}
 NEXT_LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "units": int, "cost": NUMBER, "expires": str, "daysLeft": int,
             "lastShipDay": str, "taken": int, "leftOver": int, "blockedBy": list, "orders": list}
 BUYING = {"item": str, "name": str, "stock": int, "inTransit": int, "onOrder": int, "need": int, "canHold": int, "holdCost": NUMBER}

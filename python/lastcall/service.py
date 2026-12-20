@@ -5,6 +5,7 @@ from datetime import timedelta
 from . import nextinline, planner, store
 
 STORE_DAYS = 21
+HORIZON = planner.day("2027-01-31")  # how far ahead we count what is needed
 
 
 def nice(d):
@@ -272,8 +273,67 @@ def _doors(decisions, channels, today):
     return out
 
 
+def _hold_now():
+    """Units per item on order that nothing needs: the same numbers as on the Next in line page."""
+    today, lots = planner.day(store.today()), store.lots()
+    need = nextinline.daily_need(store.open_order_lines(), store.forecast(), store.bom(), today, HORIZON)
+    return nextinline.can_hold(lots, store.in_transit(), store.on_order(), need, today, STORE_DAYS)
+
+
+def holds_to_ask():
+    lines = nextinline.lines_to_hold(_hold_now(), store.order_lines(), store.holds())
+    if not lines:
+        raise ValueError("There is nothing left to ask.")
+    return json.dumps(sorted(lines, key=lambda l: (l["supplier"], l["due"], l["lineId"])))
+
+
+def hold_answer(request):
+    """Check a supplier's answer. request {"supplier": uid, "answers": [{"decision": hold uid, "asked": 320, "units": 320}]}"""
+    body, out, seen = json.loads(request), [], set()
+    waiting = {h["hold"]: h for h in store.holds() if h["status"] == "asked" and h["supplier"] == body["supplier"]}
+    for a in body["answers"]:
+        h = waiting.get(a.get("decision")) if isinstance(a, dict) else None
+        if not h or h["hold"] in seen or h["asked"] != a.get("asked"):
+            raise ValueError("This list has changed since you opened it. Load the page again.")
+        if type(a.get("units")) is not int or not 0 <= a["units"] <= h["asked"]:
+            raise ValueError("Please give a whole number from 0 to %s." % format(h["asked"], ","))
+        seen.add(h["hold"])
+        out.append({"hold": h["hold"], "units": a["units"]})
+    if not out:
+        raise ValueError("There is no answer in this request.")
+    return json.dumps(out)
+
+
+def _supplier_door(uid):
+    names, mine = store.products(), [h for h in store.holds() if h["supplier"] == uid]
+    if not mine:
+        raise ValueError("There is nothing to answer here any more.")
+    lines = [{"decision": h["hold"], "line": 0, "lotNumber": h["order"][:8].upper(), "name": names[h["item"]], "by": h["due"], "expires": h["due"],
+              "units": h["asked"] if h["status"] == "asked" else h["accepted"], "each": round(h["each"], 4), "askFirst": False, "late": False,
+              "agreed": h["status"] == "answered" and h["accepted"] > 0, "gone": h["status"] == "answered" and not h["accepted"]}
+             for h in sorted(mine, key=lambda h: (h["due"], h["hold"]), reverse=True)]
+    return json.dumps({"today": store.today(), "channel": "supplier", "name": mine[0]["supplierName"], "place": store.warehouse(), "lines": lines})
+
+
+def _holds(holds):
+    """Per supplier: the address of their page, what waits and what they hold back."""
+    out = {}
+    for h in holds:
+        e = out.setdefault(h["supplier"], {"supplier": h["supplier"], "name": h["supplierName"], "key": store.door_key("supplier:" + h["supplier"]),
+                                           "lines": 0, "asked": 0, "askedValue": 0, "waiting": 0, "held": 0, "heldValue": 0})
+        e["lines"] += 1
+        e["asked"] += h["asked"]
+        e["askedValue"] += h["asked"] * h["each"]
+        e["waiting"] += h["status"] == "asked"
+        e["held"] += h["accepted"]
+        e["heldValue"] += h["accepted"] * h["each"]
+    return [dict(e, askedValue=round(e["askedValue"], 2), heldValue=round(e["heldValue"], 2)) for e in sorted(out.values(), key=lambda e: -e["askedValue"])]
+
+
 def door(uid):
-    """What the grocer or the food bank sees on their own page: their lines, and nothing about our costs or the other buyers."""
+    """What somebody outside sees on their own page: their lines, and nothing about our costs or the others we asked."""
+    if uid.startswith("supplier:"):
+        return _supplier_door(uid.split(":", 1)[1])
     today, channels, names, decisions, lots = _state()
     by_lot, channel = {l["lot"]: l for l in lots}, next(c for c in channels if c["uid"] == uid)
     rows = []
@@ -465,7 +525,7 @@ def _sell_ahead(lots, need, today, until):
 
 def next_in_line():
     today, _, _, _, lots = _state()
-    names, bom, orders, until = store.products(), store.bom(), store.open_order_lines(), planner.day("2027-01-31")
+    names, bom, orders, until = store.products(), store.bom(), store.open_order_lines(), HORIZON
     used, short = nextinline.pack_now(lots, orders, bom, today, STORE_DAYS)
     need = nextinline.daily_need(orders, store.forecast(), bom, today, until)
     transit, ordered = store.in_transit(), store.on_order()
@@ -492,4 +552,5 @@ def next_in_line():
                                   "trucks": [dict(t, name=names[t["item"]], late=t["promised"] < today.isoformat()) for t in trucks if t["item"] in s["missing"]]}
                                  for p, s in short.items()],
                        "sellAhead": _sell_ahead(lots, need, today, until),
+                       "holds": _holds(store.holds()), "news": store.news(),
                        "buying": sorted(buying, key=lambda b: -b["holdCost"])})

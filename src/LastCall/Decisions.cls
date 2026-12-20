@@ -158,7 +158,7 @@ ClassMethod Answer(key As %String, answers As %DynamicArray) As %DynamicObject
                 do changed.%Push({"lotRow": (..Reopen(d))})
             }
         }
-        set ^LastCall("news") = news.%ToJSON(), news.count = $increment(^LastCall("answers"))
+        do ..Tell(news)
         tcommit
     } catch ex {
         while $tlevel > level { trollback 1 }
@@ -167,6 +167,12 @@ ClassMethod Answer(key As %String, answers As %DynamicArray) As %DynamicObject
     do ..Refresh(changed)
     if changed.%Size() job ##class(LastCall.Setup).Reanalyse()::5
     quit news
+}
+
+/// Leave a note for Sam's page: somebody has answered.
+ClassMethod Tell(news As %DynamicObject)
+{
+    set ^LastCall("news") = news.%ToJSON(), news.count = $increment(^LastCall("answers"))
 }
 
 ClassMethod AnswerCount() As %Integer

@@ -23,6 +23,8 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/api/decisions/gone" Method="POST" Call="Gone"/>
   <Route Url="/api/doors/:key" Method="GET" Call="Door"/>
   <Route Url="/api/doors/:key" Method="POST" Call="DoorAnswers"/>
+  <Route Url="/api/holds" Method="POST" Call="AskHolds"/>
+  <Route Url="/api/holds/undo" Method="POST" Call="UndoHolds"/>
   <Route Url="/api/news" Method="GET" Call="News"/>
   <Route Url="/api/lots/:lot/sco" Method="GET" Call="InSco"/>
   <Route Url="/api/next-in-line" Method="GET" Call="NextInLine"/>
@@ -76,7 +78,7 @@ ClassMethod Gone() As %Status
     quit sc
 }
 
-/// The page of the grocer or the food bank: what is offered to them, and nothing else.
+/// The page of the grocer, the food bank or a supplier: what we ask them, and nothing else.
 ClassMethod Door(key As %String) As %Status
 {
     try { set sc = ..Answer(##class(LastCall.Planner).Call("door", ##class(LastCall.Decisions).DoorOf(key))) } catch ex { set sc = ..Problem(ex) }
@@ -85,7 +87,25 @@ ClassMethod Door(key As %String) As %Status
 
 ClassMethod DoorAnswers(key As %String) As %Status
 {
-    try { set sc = ..Answer(##class(LastCall.Decisions).Answer(key, ..List("answers"))) } catch ex { set sc = ..Problem(ex) }
+    try {
+        set answers = ..List("answers"), who = ##class(LastCall.Decisions).DoorOf(key)
+        if $piece(who, ":") = "supplier" { set result = ##class(LastCall.Holds).Answer($piece(who, ":", 2), answers) }
+        else { set result = ##class(LastCall.Decisions).Answer(key, answers) }
+        set sc = ..Answer(result)
+    } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+/// Ask every supplier to hold back what nothing needs.
+ClassMethod AskHolds() As %Status
+{
+    try { set sc = ..Answer(##class(LastCall.Holds).Ask()) } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+ClassMethod UndoHolds() As %Status
+{
+    try { set sc = ..Answer(##class(LastCall.Holds).Undo()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 

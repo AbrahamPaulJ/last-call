@@ -1,5 +1,5 @@
 'use strict';
-/* The page of the grocer or the food bank. The key after the # says who they are; it is the only thing they need. */
+/* The page of the grocer, the food bank or a supplier. The key after the # says who they are; it is the only thing they need. */
 const $ = (s, root = document) => root.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Math.round(v).toLocaleString('en-US');
@@ -31,7 +31,7 @@ const open = () => door.lines.filter(l => !l.agreed && !l.late && !l.gone);
 
 function row(l) {
   const k = esc(id(l));
-  return `<li><div class="what"><b>${esc(l.name)}</b><span class="soft num">${n(l.units)} units${l.each === null ? '' : `, ${usd(l.each, true)} each`}</span><span class="soft">date on the pack ${nice(l.expires)}, lot ${esc(l.lotNumber)}</span></div>
+  return `<li><div class="what"><b>${esc(l.name)}</b><span class="soft num">${n(l.units)} units${l.each === null ? '' : `, ${usd(l.each, true)} each`}</span><span class="soft">${door.channel === 'supplier' ? `delivery ${nice(l.by)}, order` : `date on the pack ${nice(l.expires)}, lot`} ${esc(l.lotNumber)}</span></div>
     <div class="put"><button type="button" data-set="0" data-id="${k}" aria-label="None of ${esc(l.name)}, lot ${esc(l.lotNumber)}">None</button>
       <input type="number" inputmode="numeric" min="0" max="${l.units}" step="1" placeholder="units" value="${take[id(l)] ?? ''}" data-take="${k}" aria-label="Units of ${esc(l.name)} you take, lot ${esc(l.lotNumber)}">
       <button type="button" data-set="${l.units}" data-id="${k}" aria-label="All ${n(l.units)} of ${esc(l.name)}, lot ${esc(l.lotNumber)}">All</button></div></li>`;
@@ -40,26 +40,29 @@ function row(l) {
 function total() {
   const mine = open().filter(l => take[id(l)] !== undefined), units = sum(mine, l => take[id(l)]), bad = mine.some(l => !(Number.isInteger(take[id(l)]) && take[id(l)] >= 0 && take[id(l)] <= l.units));
   $('#sum').innerHTML = bad ? '<b class="over">One number is larger than what we have.</b>'
-    : mine.length ? `<b class="num">${n(units)} units</b>${door.channel === 'outlet' ? ` for <b class="num">${usd(sum(mine, l => take[id(l)] * l.each), true)}</b>` : ''}<span class="soft">${s(mine.length, 'line')} of ${n(open().length)} answered</span>`
+    : mine.length ? `<b class="num">${n(units)} units</b>${door.channel !== 'foodbank' ? ` for <b class="num">${usd(sum(mine, l => take[id(l)] * l.each), true)}</b>` : ''}<span class="soft">${s(mine.length, 'line')} of ${n(open().length)} answered</span>`
       : '<span class="soft">Pick All, None, or type a number. Lines you leave empty stay open.</span>';
   $('#send').disabled = bad || !mine.length;
 }
 
 function render() {
   $('#today').textContent = nice(door.today);
-  const lines = open(), yes = door.lines.filter(l => l.agreed), late = door.lines.filter(l => l.late && !l.gone), grocer = door.channel === 'outlet';
+  const lines = open(), yes = door.lines.filter(l => l.agreed), late = door.lines.filter(l => l.late && !l.gone), grocer = door.channel === 'outlet', maker = door.channel === 'supplier';
+  const when = [...new Set(lines.filter(l => !l.askFirst).map(l => l.by))].sort();
   const part = (list, title, text) => {
     if (!list.length) return '';
+    if (maker) return `<section class="block"><h2>${title}</h2><p class="soft">${text}</p><ul class="offer">${list.map(row).join('')}</ul></section>`;
     const days = [...new Set(list.map(l => l.by))];
     return `<section class="block"><h2>${title}</h2><p class="soft">${text}</p>${days.map(d => `${list[0].askFirst ? '' : `<h3>${grocer ? 'Our truck brings it by' : 'Pickup on'} ${nice(d)}</h3>`}<ul class="offer">${list.filter(l => l.by === d).map(row).join('')}</ul>`).join('')}</section>`;
   };
-  $('#main').innerHTML = `<section class="claim visit"><p class="eyebrow">For the ${esc(door.name.toLowerCase())}</p>
-      <h1>${lines.length ? `<span class="big num">${n(sum(lines, l => l.units))}</span><span class="l2">units, yours if you want them</span>` : `<span class="l2">${yes.length ? 'Thank you. Nothing else is waiting for you.' : 'Nothing is waiting for you today.'}</span>`}</h1>
-      ${lines.length ? `<p class="l3">${grocer ? 'Sealed holiday snacks, too close to their date for our stores, not for yours.' : 'Sealed snacks, free of charge.'} Say how many you take. The warehouse sees your answer at once.</p>
-      <div class="go1"><button type="button" class="main" data-all>Take everything</button><button type="button" data-none>Nothing this time</button></div>` : ''}</section>
-    ${part(lines.filter(l => !l.askFirst), grocer ? 'The offer' : 'To pick up', `At ${esc(door.place)}.`)}
+  $('#main').innerHTML = `<div class="say"><section class="claim"><p class="eyebrow">For ${maker ? esc(door.name) : 'the ' + esc(door.name.toLowerCase())}</p>
+      <h1>${lines.length ? `<span class="big num">${n(sum(lines, l => l.units))}</span><span class="l2">${maker ? 'units we ordered too many' : 'units, yours if you want them'}</span>` : `<span class="l2">${yes.length ? 'Thank you. Nothing else is waiting for you.' : 'Nothing is waiting for you today.'}</span>`}</h1>
+      ${lines.length ? `<p class="l3">${maker ? 'You have not shipped them yet. How many can you hold back? Our purchase orders change when you answer, not before.' : `${grocer ? 'Sealed holiday snacks, too close to their date for our stores, not for yours.' : 'Sealed snacks, free of charge.'} Say how many you take. The warehouse sees your answer at once.`}</p>
+      <div class="go1"><button type="button" class="main" data-all>${maker ? 'Hold back everything' : 'Take everything'}</button><button type="button" data-none>${maker ? 'Too late for all of it' : 'Nothing this time'}</button></div>` : ''}</section>
+    ${lines.length ? `<ul class="facts side"><li><b>${maker ? 'Delivery was planned' : grocer ? 'Our truck comes' : 'Pickup'}</b> ${when.length ? `${nice(when[0])}${when.length > 1 ? ` to ${nice(when.at(-1))}` : ''}` : 'as soon as you say yes'}</li><li><b>${maker ? 'Ordered by' : 'The stock is at'}</b> ${esc(door.place)}</li><li><b>If you say no</b> ${maker ? 'The order stays as it is.' : grocer ? 'We ask the food bank.' : 'We bin it. Nothing more is asked of you.'}</li></ul>` : ''}</div>
+    ${part(lines.filter(l => !l.askFirst), maker ? 'The order lines' : grocer ? 'The offer' : 'To pick up', maker ? 'Latest deliveries first: we can do without those most easily.' : 'One line is one lot, with one date on the pack.')}
     ${part(lines.filter(l => l.askFirst), 'Past the date, or close to it', 'Do you still take any of these? We bin what you cannot use.')}
-    ${yes.length ? `<section class="block"><h2 class="safeText">You said yes to ${n(sum(yes, l => l.units))} units</h2><ul class="offer done">${yes.map(l => `<li><div class="what"><b>${esc(l.name)}</b><span class="soft num">${n(l.units)} units${l.each === null ? '' : `, ${usd(l.each * l.units, true)}`}, ${grocer ? 'we bring it by' : 'pickup on'} ${nice(l.by)}</span></div></li>`).join('')}</ul></section>` : ''}
+    ${yes.length ? `<section class="block"><h2 class="safeText">You ${maker ? 'hold back' : 'said yes to'} ${n(sum(yes, l => l.units))} units</h2><ul class="offer done">${yes.map(l => `<li><div class="what"><b>${esc(l.name)}</b><span class="soft num">${n(l.units)} units${l.each === null ? '' : `, ${usd(l.each * l.units, true)}`}, ${maker ? `order ${esc(l.lotNumber)}` : `${grocer ? 'we bring it by' : 'pickup on'} ${nice(l.by)}`}</span></div></li>`).join('')}</ul></section>` : ''}
     ${late.length ? `<section class="block"><h2>Too late to answer here</h2><p class="soft">The day for ${s(late.length, 'line')} has passed. Please call the warehouse.</p></section>` : ''}
     ${lines.length ? '<div class="sendbar"><p id="sum" aria-live="polite"></p><button type="button" class="main" id="send">Send the answer</button></div>' : ''}`;
   if (lines.length) total();
@@ -84,7 +87,7 @@ async function send() {
     for (const k of Object.keys(take)) delete take[k];
     await load();
     scrollTo(0, 0);
-    toast(said.accepted ? `Thank you. You take ${n(said.accepted)} of ${n(said.asked)} units.` : 'Thank you for telling us. We ask somebody else.');
+    toast(said.accepted ? `Thank you. You ${door.channel === 'supplier' ? 'hold back' : 'take'} ${n(said.accepted)} of ${n(said.asked)} units.` : 'Thank you for telling us.');
   } catch (e) { toast(e.message, true); if ($('#send')) total(); } finally { busy = false; }
 }
 

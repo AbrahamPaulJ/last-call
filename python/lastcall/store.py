@@ -128,5 +128,31 @@ def on_order():
     return out
 
 
+def order_lines():
+    """Purchase order lines that are not fully shipped: the supplier, the units still to come, the price and the day we asked for."""
+    fields = "lineId order supplier supplierName item units each due".split()
+    return [dict(zip(fields, r), units=int(float(r[5])), each=float(r[6]), due=r[7][:10]) for r in rows(
+        """SELECT l.uid, o.uid, o.supplierId, s.name, l.productId, l.quantity - COALESCE(
+                    (SELECT SUM(x.quantityShipped) FROM SC_Data.SupplyShipmentLine x WHERE x.purchaseOrderLineId = l.uid), 0),
+                  l.value / l.quantity, o.requestedDeliveryDate
+           FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId
+           JOIN SC_Data.Supplier s ON s.uid = o.supplierId
+           WHERE o.orderStatus IN ('Open', 'PartialShip') AND l.quantity > 0""") if float(r[5] or 0) > 0]
+
+
+def holds():
+    """What we asked suppliers to hold back and what they said."""
+    fields = "hold lineId order supplier supplierName item asked accepted status value quantity due".split()
+    out = []
+    for r in rows("""SELECT h.uid, h.lineId, h.orderId, h.supplierId, s.name, h.productId, h.asked, h.accepted, h.status,
+                            COALESCE(h.previousValue, l.value), COALESCE(h.previousQuantity, l.quantity), o.requestedDeliveryDate
+                     FROM SC_Data.OrderHold h JOIN SC_Data.PurchaseOrderLine l ON l.uid = h.lineId
+                     JOIN SC_Data.PurchaseOrder o ON o.uid = h.orderId JOIN SC_Data.Supplier s ON s.uid = h.supplierId
+                     WHERE h.status IN ('asked', 'answered') ORDER BY h.ID"""):
+        h = dict(zip(fields, r))
+        out.append(dict(h, asked=int(h["asked"]), accepted=int(h["accepted"] or 0), each=float(h["value"]) / float(h["quantity"]), due=h["due"][:10]))
+    return out
+
+
 def products():
     return {r[0]: r[1] for r in rows("SELECT uid, name FROM SC_Data.Product")}

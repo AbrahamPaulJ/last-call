@@ -120,6 +120,8 @@ ClassMethod StartingPoint() As %Status
 {
     kill ^LastCall("today"), ^LastCall("weather"), ^LastCall("door"), ^LastCall("doorKey"), ^LastCall("news")
     &sql(UPDATE SC_Data.ProductInventory SET status = NULL WHERE status %STARTSWITH 'Last Call')
+    do ##class(LastCall.Holds).Undo()
+    &sql(DELETE FROM SC_Data.OrderHold)
     do ..DropAnalyses()
     &sql(DELETE FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall')
     &sql(DELETE FROM SC_Data.LotDecision)

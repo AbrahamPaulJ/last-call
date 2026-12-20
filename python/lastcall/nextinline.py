@@ -91,6 +91,26 @@ def can_hold(lots, in_transit, on_order, need, today, store_days=21):
     return result
 
 
+def lines_to_hold(hold, lines, holds):
+    """Which purchase order lines to ask about: the latest delivery first, and never more of an item than `hold` allows.
+
+    hold   {item: units nothing needs}, as can_hold() returns it
+    lines  [{lineId, item, units, due, ...}]: units still to come
+    holds  what suppliers were asked before. Open questions count, and nobody is asked twice about the same line
+    """
+    left, known = dict(hold), {h["lineId"] for h in holds}
+    for h in holds:
+        if h["status"] == "asked":
+            left[h["item"]] = left.get(h["item"], 0) - h["asked"]
+    out = []
+    for line in sorted(lines, key=lambda l: (l["due"], l["lineId"]), reverse=True):
+        units = min(line["units"], left.get(line["item"], 0))
+        if units > 0 and line["lineId"] not in known:
+            left[line["item"]] -= units
+            out.append(dict(line, units=units))
+    return out
+
+
 def sell_ahead(lots, need, today, until, store_days=21):
     """{lot: units} that still ship to stores today, get too old for them by `until`, and that nothing uses before that.
 

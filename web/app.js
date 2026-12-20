@@ -58,12 +58,13 @@ const round = v => Math.round(v * 100) / 100;
 function say(p) {
   const t = p.totals, w = t.wait, due = p.lots.filter(l => l.actBy < w.until), friday = p.today === SNAPSHOT, grocer = channel('outlet');
   const lost = sum(state.gone, 'cash'), lostUnits = sum(state.gone, 'units'), hot = p.lots.length && w.cash > 0.5;
+  const waits = p.doors.some(d => d.waiting.lines), yes = p.doors.some(d => d.agreed.lines);
   const head = hot
     ? `<span class="big hot num" id="bignum"></span><span class="l2">gone by ${weekday(w.until)}</span><span class="l3">unless ${due.length === 1 ? 'this lot is' : `these ${n(due.length)} lots are`} dealt with today.</span>`
-    : `<span class="big safe num" id="bignum"></span><span class="l2">${t.decidedCash > 0 && t.agreedCash >= t.decidedCash ? 'agreed' : 'approved in time'}</span><span class="l3">${p.decided.length && t.agreedCash < t.decidedCash ? `${usd(t.agreedCash)} of it agreed so far. ` : ''}${p.lots.length ? `${s(p.lots.length, 'lot')} can wait until ${weekday(w.until)}.` : 'Every lot has a place to go.'}</span>`;
+    : `<span class="big safe num" id="bignum"></span><span class="l2">${yes && !waits ? 'agreed' : 'approved in time'}</span><span class="l3">${waits ? `${usd(t.agreedCash)} agreed so far. ` : ''}${p.lots.length ? `${s(p.lots.length, 'lot')} can wait until ${weekday(w.until)}.` : 'Every lot has a place to go.'}</span>`;
   const low = w.range[0], high = w.range.at(-1), whole = t.waiting.cash + t.decidedCash;
   const notice = hot && grocer.bookDays === 0 ? `<br><b class="num">${usd(Math.max(0, t.notice.wait))}</b> if the grocer needs a day's notice.` : '';
-  const estimate = `<div class="est"><p>${hot ? `Our estimate: <b class="num">${usd(low.cash)} to ${usd(high.cash)}</b>, as the grocer pays ${low.payPercent} to ${high.payPercent}% of cost.${notice}` : `Our estimate, once they say yes. The whole plan is ${usd(whole)}.`}</p>
+  const estimate = `<div class="est"><p>${hot ? `Our estimate: <b class="num">${usd(low.cash)} to ${usd(high.cash)}</b>, as the grocer pays ${low.payPercent} to ${high.payPercent}% of cost.${notice}` : `${yes && !waits ? 'They said yes.' : 'Our estimate, until they say yes.'} The whole plan is ${usd(whole)}.`}</p>
       <details${state.why ? ' open' : ''} id="why"><summary>What this assumes</summary><p>The grocer pays ${n(grocer.payPercent)}% of what the stock cost us. ${grocer.bookDays === 0 ? `They are <b>local</b>, and <b>our own truck drops the load off the same day</b>. With a day's notice the whole plan is ${usd(t.notice.cash)} instead of ${usd(whole)}.` : `The whole plan is ${usd(whole)}.`} None of this is in CrunchCo's files. <a href="#prices" data-act="toprices">Change the assumptions</a></p></details></div>`;
   $('#say').innerHTML = `
     <p class="eyebrow">${nice(p.today)}${friday ? ', the day the stock was counted' : '. Stock as counted on Fri Dec 11'}</p>
@@ -73,7 +74,7 @@ function say(p) {
     ${lost > 0 ? `<p class="lostline"><b class="num">${usd(lost)}</b> already gone since ${nice(state.gone[0].from)}${lostUnits > 0 ? `, and ${n(lostUnits)} more units got too late for a normal food bank pickup` : ''}.</p>` : ''}
     <ul class="also">
       ${t.askFirst.units ? `<li><button type="button" class="link" data-act="askfood"><b class="num">${n(t.askFirst.units)} units</b> to ask the food bank about</button> One call, ${s(t.askFirst.lots, 'lot')}. It could keep them out of the bin.</li>` : ''}
-      <li><a href="#next">${state.held === undefined ? 'Goods' : `<b class="num">${usd(state.held)}</b>`} on order that nothing needs before Feb 1</a> Why this keeps happening.</li>
+      <li><a href="#next">${state.held === undefined ? 'Goods' : `<b class="num">${usd(state.held)}</b>`} on order that nothing needs before Feb 1</a> Ask the suppliers to hold it back.</li>
     </ul>`;
   count($('#bignum'), hot ? 'lost' : 'won', hot ? w.cash : Math.max(0, t.decidedCash), v => usd(v));
   const good = t.goodButTooOld;
@@ -246,7 +247,7 @@ function doorsBox(p) {
   if (!busy.length) return '';
   return `<div class="texts"><p><b>${busy.some(d => d.waiting.lines) ? 'Now they answer.' : 'Everybody has answered.'}</b> ${busy.some(d => d.waiting.lines) ? 'Send each of them their own page. The app sends nothing by itself.' : ''}</p>
     ${busy.map(d => `<div class="asked"><p><b>The ${them(d.channel)}</b> ${d.agreed.lines ? `<span class="safeText">said yes to ${n(d.agreed.units)} units${d.agreed.cash > 0 ? `, ${usd(d.agreed.cash)}` : ''}.</span> ` : ''}${d.waiting.lines ? `${n(d.waiting.units)} units wait for an answer.` : ''}</p>
-      <div class="do"><a class="button" href="door.html#${esc(d.key)}" target="_blank" rel="noopener">Open their page</a><button type="button" data-act="link" data-key="${esc(d.key)}" data-who="${them(d.channel)}">Copy the link</button></div></div>`).join('')}</div>`;
+      <div class="do"><a class="button" href="door.html#${esc(d.key)}" target="_blank" rel="noopener">Open their page</a><button type="button" data-act="link" data-key="${esc(d.key)}" data-who="the ${them(d.channel)}">Copy the link</button></div></div>`).join('')}</div>`;
 }
 
 /* What a buyer left, with the next best plan for it, one press away. */
@@ -255,7 +256,7 @@ function backFrom(p) {
   if (!lots.length) return '';
   const to = new Map();
   for (const l of lots) for (const x of l.lines) to.set(doorName(x), (to.get(doorName(x)) || 0) + x.units);
-  return `<div class="back"><p><b class="num">${n(sum(lots, 'units'))} units came back</b> from ${s(lots.length, 'lot')}. Next best: ${[...to].map(([name, units]) => `${n(units)} to ${esc(name.toLowerCase())}`).join(', ')}. ${back(round(sum(lots, 'cash')))}.</p>
+  return `<div class="back"><p><b class="num">${n(sum(lots, 'units'))} units came back</b> from ${s(lots.length, 'lot')}. Next best: ${[...to].map(([name, units]) => `${n(units)} to the ${esc(name.toLowerCase())}`).join(', ')}, ${back(round(sum(lots, 'cash')))}.</p>
     <button type="button" class="main" data-act="approveback">Approve the new plan</button></div>`;
 }
 
@@ -285,8 +286,8 @@ function dayPanel(p) {
       <p>${lots.length ? `${s(lots.length, 'lot')} to decide${done.length ? `, ${n(done.length)} approved` : ''}. ${drop > 0.5 ? `<span class="hot num">${usd(drop)}</span> gone by ${weekday(p.drain[i + 1].day)} if they wait.` : ''}`
       : `<b class="safeText">All ${s(done.length, 'lot')} approved.</b> ${next ? `Next: <button type="button" class="link" data-act="pick" data-day="${next}">${nice(next)}</button>` : ''}`}</p></header>
     ${back100}
-    ${load100(p, day)}
     ${doorsBox(p)}
+    ${load100(p, day)}
     ${done.length && texts ? `<details class="words"><summary>Or copy the words for a mail or a call</summary><div class="do">${texts}</div></details>` : ''}
     ${lots.length && due !== lots.length ? `<div class="go1"><button type="button" class="main" data-act="approveall" data-day="${esc(day)}">Approve ${lots.length > 1 ? `all ${lots.length}` : 'it'} for ${nice(day)}</button><span class="soft num">${back(round(sum(lots, 'cash')))}</span></div>` : ''}
     ${lots.length ? `<button type="button" class="fold" data-act="lots" aria-expanded="${!!state.showLots}">${state.showLots ? 'Hide' : 'Show'} the ${s(lots.length, 'lot')}</button>` : ''}
@@ -397,6 +398,18 @@ function missing(short) {
   return [...parts.values()].sort((a, b) => b.needed - a.needed);
 }
 
+/* The suppliers we asked: one page each, and what they hold back. */
+function held(d) {
+  if (!d.holds.length) return '';
+  const value = sum(d.holds, 'heldValue'), waiting = sum(d.holds, 'waiting');
+  const said = h => (h.waiting ? `${usd(h.askedValue)} in ${s(h.lines, 'order line')}${h.held ? `, ${usd(h.heldValue)} held back so far` : ', no answer yet'}` : h.held ? `holds back ${n(h.held)} of ${n(h.asked)} units` : 'said it is too late');
+  return `<section class="block" id="held"><h2>${value ? `<span class="safeText">${usd(value)} held back</span>` : 'The suppliers were asked'}</h2>
+    <p class="soft">${waiting ? 'Send each of them their own page. SCO keeps one issue open per supplier, and the purchase orders change only after a yes.' : 'Everybody has answered. SCO has closed the issues, and the purchase orders show what is left.'}</p>
+    <ul class="calledlist held">${d.holds.map(h => `<li><div><b>${esc(h.name)}</b><br><span class="soft num">${said(h)}</span></div><span class="num safeText">${h.held ? usd(h.heldValue) : ''}</span>
+      <span class="do"><a class="button" href="door.html#${esc(h.key)}" target="_blank" rel="noopener">Open their page</a><button type="button" data-act="link" data-key="${esc(h.key)}" data-who="${esc(h.name)}">Copy the link</button></span></li>`).join('')}</ul>
+    <button type="button" data-act="undoholds">Undo: put the purchase orders back</button></section>`;
+}
+
 async function renderNext() {
   const d = state.line = await api('GET', 'next-in-line'), hold = sum(d.buying, 'holdCost'), most = Math.max(1, ...d.lots.map(l => l.units)), top = Math.max(1, ...d.buying.map(b => b.holdCost));
   const orders = l => {
@@ -407,7 +420,7 @@ async function renderNext() {
   $('#main').innerHTML = `
     <section class="say"><div class="claim"><p class="eyebrow">The next 7 days, before a lot lands on the Last call list</p>
       <h1><span class="big num">${n(sum(d.lots, 'units'))}</span><span class="l2">more units get too old for stores</span><span class="l3">Open store orders could use ${n(sum(d.lots, 'taken'))} of them if you pack now.</span></h1></div>
-      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. Holding those back is the cheapest fix on this page.</li>
+      <ul class="facts"><li><b class="num huge hot">${usd(hold)}</b> of goods are on purchase orders that no supplier has shipped yet and that nothing needs before ${nice(plus(d.until, 1)).slice(4)}. ${hold > 0.5 ? '<br><button type="button" class="main" data-act="askholds">Ask the suppliers to hold it back</button>' : ''}</li>
         <li>The rest joins the Last call list, because we hold far more than stores have ordered. Store orders are packed in order of ship day, oldest stock first.</li></ul></section>
     <section class="stairsish" aria-label="Lots by their last day to ship to a store">
       <p class="legend"><span><i class="k c"></i>store orders can take it if packed now</span><span><i class="k o"></i>left over: joins Last call the next day</span></p>
@@ -417,6 +430,7 @@ async function renderNext() {
       ${d.lots.filter(l => l.lastShipDay !== d.today).map(l => `<div class="nline"><b class="lday">${nice(l.lastShipDay)}</b><div><b>${esc(l.name)}</b> <span class="soft">${s(l.units, 'unit')}, lot ${esc(l.lotNumber)}</span>${l.taken ? orders(l) : ''}</div><span class="num r">${l.leftOver ? `${n(l.leftOver)} left over` : '<span class="safeText">all can go</span>'}</span></div>`).join('')}
       ${d.lots.length ? '<p class="soft under">These are days for store trucks. They leave on weekends too: a quarter of CrunchCo\'s past shipments did.</p>' : '<p class="soft under">No lot crosses the line this week.</p>'}
     </section>
+    ${held(d)}
     ${d.sellAhead.units ? `<section class="block"><h2>Sell ahead</h2>
       <p><b class="num huge">${n(d.sellAhead.units)} units</b> still ship to stores today, but no open order and no demand plan to ${nice(d.until)} uses them before they get too old. They cost us ${usd(d.sellAhead.cost)}. Offer them now: buyers pay more for longer dates.</p>
       <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Spare units</th><th class="r">At cost</th><th class="wide">First lot: last day for stores</th><th class="barcol" aria-hidden="true"></th></tr></thead><tbody>${ahead(d.sellAhead.lots)}</tbody></table></div></section>` : ''}
@@ -578,13 +592,16 @@ async function clip(text) {
 
 /* While somebody still has to answer, look every few seconds. Never while Sam is typing. */
 async function listen() {
-  const p = state.plan;
-  if (document.hidden || state.busy || state.editing || state.tab !== 'lastcall' || !p?.doors.some(d => d.waiting.lines)) return;
+  const p = state.plan, first = state.tab === 'lastcall', seen = first ? p?.news : state.line?.news;
+  const waits = first ? p?.doors.some(d => d.waiting.lines) : state.tab === 'next' && state.line?.holds.some(h => h.waiting);
+  if (document.hidden || state.busy || state.editing || !waits) return;
   let news;
   try { news = await api('GET', 'news'); } catch { return; }
-  if (news.count === p.news || state.busy || state.editing || state.plan !== p) return;
+  if (news.count === seen || state.busy || state.editing || state.plan !== p) return;
   await load();
-  if (news.asked) toast(`The ${them(news.channel)} takes ${news.accepted === news.asked ? `all ${n(news.asked)}` : `${n(news.accepted)} of ${n(news.asked)}`} units.${news.returned ? ` ${n(news.returned)} came back to you.` : ''}`);
+  const maker = state.line?.holds.find(h => 'supplier:' + h.supplier === news.channel);
+  if (maker) toast(`${maker.name} holds back ${n(news.accepted)} of ${n(news.asked)} units.`);
+  else if (news.asked && !news.channel.startsWith('supplier')) toast(`The ${them(news.channel)} takes ${news.accepted === news.asked ? `all ${n(news.asked)}` : `${n(news.accepted)} of ${n(news.asked)}`} units.${news.returned ? ` ${n(news.returned)} came back to you.` : ''}`);
 }
 
 const many = d => `${s(d.length, 'lot')} approved, ${back(Math.round(sum(d, 'cash') * 100) / 100)}. ${s(d.length, 'SCO issue')} closed.`;
@@ -606,7 +623,14 @@ const acts = {
   closedialog: () => $('#dialog').close(),
   print: () => printSheet(),
   sheet: () => { state.sheetAll = !state.sheetAll; called(state.plan); $('[data-act=sheet]')?.focus({ preventScroll: true }); },
-  link: async b => { await clip(new URL(`door.html#${b.dataset.key}`, location.href).href); toast(`Copied: the page of the ${b.dataset.who}.`); },
+  link: async b => { await clip(new URL(`door.html#${b.dataset.key}`, location.href).href); toast(`Copied: the page for ${b.dataset.who}.`); },
+  askholds: () => run(async () => {
+    const r = await api('POST', 'holds', {});
+    await load();
+    toast(`${s(r.suppliers, 'supplier')} asked to hold back ${n(r.units)} units. ${s(r.suppliers, 'SCO issue')} opened.`);
+    $('#held')?.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+  }),
+  undoholds: () => run(async () => { await api('POST', 'holds/undo', {}); await load(); toast('The purchase orders are as they were.'); }),
   approveback: () => run(() => approve({ lots: state.plan.lots.filter(l => l.back).map(l => l.lot) }, many)),
   copy: async b => {
     const m = state.plan.messages[b.dataset.i];
