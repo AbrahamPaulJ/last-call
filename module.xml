@@ -3,7 +3,7 @@
   <Document name="last-call.ZPM">
     <Module>
       <Name>last-call</Name>
-      <Version>1.1.0</Version>
+      <Version>1.2.0</Version>
       <Description>Last Call for InterSystems Supply Chain Orchestrator: what to do with each lot that is too old for stores, by which day, and what waiting costs.</Description>
       <Keywords>supply chain orchestrator, SCO, inventory, expiry, embedded python</Keywords>
       <Author>

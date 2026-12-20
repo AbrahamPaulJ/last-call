@@ -2,16 +2,21 @@
 
 **Try it now: https://last-call.longtail-apps.workers.dev/** No login. In a few seconds you get a warehouse of your own for an hour, with the real SCO behind it, so press everything.
 
+[On your own machine](#on-your-own-machine) · [Seven steps as Sam](#seven-steps-as-sam) · [The four tasks](#the-four-tasks) · [Reports and the API page](#reports-and-the-api-page) · [Bonuses](#bonuses)
+
 **TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is not past its date: 61,189 units, $317,034
 at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
 waiting costs: **about $10,700 is gone by Monday**, if a local grocer pays 20% of cost and takes it the same day. Both are
 [our assumptions](#what-is-data-and-what-is-an-assumption); if the grocer needs a day's notice it is $1,526. Sam
 approves or changes it, and InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue. Then **the grocer and the food
 bank answer on a page of their own**: all, some or none. What they leave comes back to Sam with the next best plan, and money counts as agreed only
-after a yes. A second page stops the next wave: $449,985 is on order that nothing needs before February, and each supplier is asked, on their own
-page, to hold it back. The third page is the contest dashboard.
+after a yes.
 
-On your own machine:
+The page is Sam's day in seven steps, one on the screen at a time, so Sam always knows what comes first: see what the night left, decide, ask,
+load, stop the next wave ($449,985 is on order that nothing needs before February, and each supplier is asked on a page of their own to hold it
+back), walk the round of seven KPI gauges, and close the day with a report to print and files to take away.
+
+## On your own machine
 
 ```bash
 git clone https://github.com/AbrahamPaulJ/last-call.git
@@ -21,30 +26,45 @@ docker compose up -d --build --wait
 
 Then open **http://localhost:52773/lastcall/** (with the slash at the end). No login, no API key, no manual step.
 
-![The Last Call page](docs/img/last-call.png)
+![Step 1, Morning: the fact, our estimate and four ways through the day](docs/img/last-call.png)
 
-Sam approves, the grocer answers on a phone, and what the grocer left comes back with a new plan:
+Step 3: Sam's page with the grocer's page as a phone beside it. The grocer answers there, and Sam's side hears it within seconds:
 
-![The page of the grocer beside the page of Sam, seconds after the grocer has answered](docs/img/answer.png)
+![Step 3, Ask: the page of the grocer beside the page of Sam](docs/img/answer.png)
 
-## Five minutes as Sam
+Step 6: seven gauges from SCO Business KPIs with SCO's own thresholds, and one of them looked at closely:
 
-1. **Read the left side.** The big number comes from CrunchCo's files: what the stock cost that stores can no longer take. The yellow one is our estimate of
-   what is lost if nothing happens before Monday. Each bar below is a working day:
-   its length is the money the plan still gets if Sam waits until that day, and the yellow end goes that night.
-2. **Look at the right side.** Today's load, door by door. One block is 100 units.
-3. **Press "Approve all 37".** The blocks fill, the money turns blue, and SCO closes one issue per lot.
-4. **Now be the grocer.** Press "Open their page" and put it beside Sam's page. Take everything, but type 0 for a few lines, and send it. Sam's page
-   hears it within a few seconds: what they took is agreed, what they left came back, and the same SCO issues are open again. Press "Approve the new plan".
-5. **Press a lot's name** for the reason, the split and "See it in SCO": the inventory record, the issue, the decision and the options SCO stored.
-   "Change the split" counts the money while you type. "Undo" takes one decision back, "Undo all 37" in the pull sheet takes all of them.
-6. **Press "Go to Mon Dec 14"** and see what Friday cost.
-7. **Open "Next in line"** and press "Ask the suppliers to hold it back". Six suppliers get a page each, and SCO keeps one issue open per supplier until they
-   answer. Say yes as one of them: their purchase orders in SCO get smaller. Undo puts them back. The page also shows the lots that cross the 21-day line
-   this week, 36,547 units to sell ahead by early January, $449,985 of goods on order that nothing needs, and the trucks to call about.
-8. **Open "Warehouse".** Late suppliers, late orders, revenue, humidity, and the next lot to pick.
+![Step 6, The round: KPI gauges and stock by age](docs/img/round.png)
 
-"Start over" at the top right puts everything back.
+## Seven steps as Sam
+
+The sheet on the left is the day. It shows where you are, what every step still holds, which steps are done (a blue block), and how many SCO issues
+are open. You can jump to any step. On a laptop or a monitor a step fits the window without scrolling the page; long lists scroll inside their own
+column. On a phone the steps become a strip at the top and the page scrolls.
+
+1. **Morning.** The big number comes from CrunchCo's files: what the stock cost that stores can no longer take. The yellow one is our estimate of
+   what is lost if nothing happens before Monday. Beside it are four ways through today, each with its money and where the units end up: follow the
+   plan, wait until Monday, sell nothing, bin all of it.
+2. **Decide.** Each bar is a working day: its length is the money the plan still gets if Sam waits until that day, and the yellow end goes that
+   night. On the right is today's load, door by door. One block is 100 units. Press "Approve all 37 due before Mon Dec 14". The blocks fill, the
+   money turns blue, and the count of open SCO issues on the sheet drops by 37. Press a lot's name for the reason, the split and "See it in SCO": the
+   inventory record, the issue, the decision and the options SCO stored. "Change the split" counts the money while you type.
+3. **Ask.** The grocer's page is shown as a phone beside Sam's page, and you can answer as the grocer right there ("Open it in a new tab" gives
+   the same page for a real phone). Take everything, but type 0 for a few lines, and send it. Sam's side hears it within a few seconds: what they
+   took is agreed, what they left came back, and the same SCO issues are open again. Press "Approve the new plan".
+4. **Load.** The pull sheet. Tick a lot off when it has left the building, print the sheet for the floor. "Undo" takes one decision back; straight
+   after step 2 the button "Undo all 37" takes all of them.
+5. **Next wave.** Press "Ask the suppliers to hold it back": $449,985 of goods on order that nothing needs. Six suppliers get a page each, and SCO
+   keeps one issue open per supplier until they answer. Say yes as one of them: their purchase orders in SCO get smaller. Undo puts them back.
+   Three more tabs: the lots that cross the 21-day line this week with the store orders that can still take them, 36,547 units to sell ahead by
+   early January, and the trucks to call about.
+6. **The round.** Seven gauges, read from SCO Business KPIs, each against the watching and warning thresholds stored in SCO. Press one to look
+   closer: stock by age and by the date on the pack, suppliers (press one for its overdue trucks), store orders, humidity. "Which lot do I pick
+   next?" shows the answer, the curl line and the JSON. Under every panel "Where these numbers come from" names the KPI, the cube and the query.
+7. **Close the day.** What was done on one page, "Print the day report, or save it as PDF", and the CSV files. Then "Go to Mon Dec 14". Press it
+   without approving anything and you see what Friday cost.
+
+"Start over" at the top right puts everything back. "What the money rests on", at the bottom of the sheet, opens the prices we assumed; change them and the whole day is planned again.
 
 ## What is data and what is an assumption
 
@@ -64,6 +84,17 @@ The files have no grocer and no food bank in them, so **the money on the first p
 | The grocer pays 30% | $38,530 | $15,873 |
 | The grocer needs one day's notice | $14,955 | $1,526 |
 
+The four ways through Friday that step 1 shows, for the 59 lots (62,224 units of food) that are open in the morning:
+
+| Way through Friday | Money | Sold | Given away | Binned |
+|---|---|---|---|---|
+| Follow the plan today | $25,296 | 21,086 | 29,421 | 11,717 |
+| Wait until Monday | $14,594 | 13,066 | 33,832 | 15,326 |
+| Sell nothing: food bank, then bin | -$1,172 | 0 | 50,507 | 11,717 |
+| Bin all of it | -$6,222 | 0 | 0 | 62,224 |
+
+"Binned" includes what the food bank is asked about first: it counts as binned until they say yes.
+
 We found no solid public figure for what a closeout buyer pays, so we show the range. Two more ways out are switched off at the start, because
 they are harder to defend in the busiest week: a staff shop, and short-life gift baskets packed only from stock nobody pays for.
 
@@ -77,9 +108,9 @@ first, bin it if they say no", and counts it as binned until they say yes. Check
 | Task | What you get | SCO and IRIS features | Code |
 |---|---|---|---|
 | 1. Supplier performance | 59.6% of deliveries came by the day the supplier promised. By the date on our own order it is 82.8%. Both are shown per supplier. This counts deliveries that have arrived; 22 more are overdue and still on the road. | Analytics cube on `SC.Data.SupplyShipment`, two Business KPIs | [Suppliers.cls](src/LastCall/Cube/Suppliers.cls), [Setup.cls](src/LastCall/Setup.cls) |
-| 2. Next-expiring lot | `GET /lastcall/api/next-lot/PART007`, with the skipped lots and why | IRIS REST on `SC.Data.ProductInventory` | [NextLot.cls](src/LastCall/NextLot.cls), [openapi.json](web/openapi.json) |
+| 2. Next-expiring lot | `GET /lastcall/api/next-lot/PART007`, with the skipped lots and why. Try it in step 6, or on the [API page](#reports-and-the-api-page) | IRIS REST on `SC.Data.ProductInventory` | [NextLot.cls](src/LastCall/NextLot.cls), [Docs.cls](src/LastCall/Docs.cls) |
 | 3. Humidity alerts | One SCO issue per damp spell, not one per hour | Business service (HTTP), BPL process, DTL, custom SCO objects, cube, Business KPI that raises the issue | [Weather](src/LastCall/Weather) |
-| 4. Dashboard | The Warehouse page, and an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
+| 4. Dashboard | Step 6, "The round": seven gauges with thresholds, five panels, the query behind each chart. And an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs with thresholds, MDX, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
 
 The IRIS BI dashboard is at
 [Last Call/Warehouse](http://localhost:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard).
@@ -94,6 +125,50 @@ Log in with `SuperUser` / `SYS`, the image's own demo login.
 - Trucks to stores run every day: 1,091 of CrunchCo's 4,204 past store shipments left on a Saturday or Sunday. The grocer and the food bank
   are planned for working days only.
 - Damp means 85% humidity or more, 12 hours in a row. Readings are outdoors. We have no sensor inside and do not pretend to.
+
+## Reports and the API page
+
+**To take away.** Step 7 prints the day report (the seven steps on paper, or a PDF from the print dialog) and gives five CSV files: the plan, the
+pull sheet, the purchase orders, the suppliers and the KPIs with their thresholds. Each file is made from the same API answer as the page, and a
+test adds them up against the plan.
+
+**The API page.** Open **http://localhost:52773/lastcall/docs**. It lists
+every route with its parameters and examples, runs a request when you press "Try it", and shows the curl line and the answer. Nobody wrote that
+page by hand: [LastCall.Docs](src/LastCall/Docs.cls) makes it, and the OpenAPI description behind it, from the `UrlMap` and the `///` comments of
+the REST class. Any `%CSP.REST` class gets the same by changing one line:
+
+```objectscript
+Class My.API Extends LastCall.Docs    // instead of %CSP.REST
+
+/// The next lot to pick. Skips expired lots.
+/// Path item (PART007): The uid of the item
+/// Query qty (3500): Units needed
+/// 200: The lot
+/// 404: No such item
+ClassMethod NextLot(item As %String) As %Status
+```
+
+`/docs` and `/docs/openapi.json` then answer under the web application of that class. No extra web application, no generator to run, and nothing
+loaded from another host, so it also works in a container without internet. This is our take on the Community Idea
+[DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767), "Automatically Expose Interactive API Documentation". For Sam it means the scanner
+supplier and the store systems can see and try every question the warehouse answers, the next lot to pick first of all, without asking a developer.
+A test compiles a second small REST class to show that the page is not wired to ours, and [web/openapi.json](web/openapi.json) is a saved copy that a test
+compares with what the class makes.
+
+**For a BI tool.** Three read-only SQL views use the same rule functions as the cubes: `LastCall_BI.Shipments` (one row per supply shipment: on
+time or late against both dates, overdue, days late), `LastCall_BI.Lots` and `LastCall_BI.StoreOrders`. They also come as plain CSV tables from
+`/lastcall/api/reports/shipments.csv`, `lots.csv` and `store-orders.csv`. [docker-compose.bi.yml](docker-compose.bi.yml) opens the SQL port for ODBC.
+A test counts the three tables against the KPIs.
+
+**How fast.** On our machine (the 16 GB laptop from the Install table), 20 calls each from the same computer, Dec 21:
+
+| Route | Median | Slowest of 20 |
+|---|---|---|
+| `GET /api/next-lot/PART007` | 10 ms | 13 ms |
+| `GET /api/plan` (59 lots planned, four ways compared) | 112 ms | 118 ms |
+| `GET /api/next-in-line` | 119 ms | 138 ms |
+| `GET /api/warehouse` (seven KPIs, three cube queries) | 204 ms | 219 ms |
+| `GET /docs/openapi.json` (made from the class on every call) | 22 ms | 28 ms |
 
 ## Last Call on top of SCO
 
@@ -156,7 +231,7 @@ zpm "load /path/to/last-call"
 do ##class(LastCall.Setup).InstallFromPackage()
 ```
 
-The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.1.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
+The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.2.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
 quantities already in SCO stay as they are; empty cost, value and lot number fields are filled. The setup restarts SCO's production and lets it analyse
 one issue a second instead of one every 30 seconds. Only an empty SCO gets the CrunchCo files. The weather comes from Open-Meteo, for the week of the
 app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.
@@ -174,6 +249,8 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 - [test_handshake.py](tests/test_handshake.py) plays a grocer and a food bank who say yes, take half, refuse everything, answer twice, answer too late or use a wrong link. After every answer all units must still add up.
 - [test_holds.py](tests/test_holds.py) plays the suppliers, and checks with separate code that nothing we need is held back.
 - [test_api.py](tests/test_api.py) checks the shape of every answer and that wrong requests change nothing.
+- [test_reports.py](tests/test_reports.py) adds every CSV file up against the plan and the KPIs, checks the four ways through the day, and that the count of open SCO issues moves with every decision.
+- [test_docs.py](tests/test_docs.py) checks that the API page describes every route of the class, that its examples answer, that it loads nothing from another host, and that a second REST class gets its page the same way.
 - [test_readme.py](tests/test_readme.py) reads the money, stock and order figures on this page back from the running app.
 - [test_planner.py](tests/test_planner.py) compares the planner with every possible plan on 120 small random cases (grocer and food bank, no minimum load).
 
@@ -196,7 +273,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
 | Online Demo | https://last-call.longtail-apps.workers.dev/ no credentials needed, one private SCO container per visitor | + |
-| Implement an InterSystems Community Idea | | |
+| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767) Automatically Expose Interactive API Documentation: [LastCall.Docs](src/LastCall/Docs.cls) gives any REST class `/docs` with "Try it" from its own routes and comments. Ours: `/lastcall/docs`. [How it helps Sam](#reports-and-the-api-page) | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
 | First Article on Developer Community | | |
