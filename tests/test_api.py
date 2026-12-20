@@ -8,13 +8,13 @@ from common import HERE, URL, call, get
 
 NUMBER = (int, float)
 LINE = {"channel": str, "units": int, "by": str, "week": str, "cash": NUMBER}
-PLAN = {"today": str, "storeDays": int, "lots": list, "channels": list, "decided": list, "totals": dict, "messages": list, "drain": list}
+PLAN = {"today": str, "storeDays": int, "lots": list, "channels": list, "decided": list, "totals": dict, "messages": list, "doors": list, "news": int, "drain": list}
 LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "category": str, "units": int, "cost": NUMBER, "unitCost": NUMBER, "expires": str,
-       "daysLeft": int, "lines": list, "actBy": str, "cash": NUMBER, "summary": str, "why": str, "options": list, "askFirst": bool}
+       "daysLeft": int, "lines": list, "actBy": str, "cash": NUMBER, "summary": str, "why": str, "options": list, "askFirst": bool, "placed": int, "back": bool}
 CHANNEL = {"uid": str, "name": str, "payPercent": NUMBER, "costEach": NUMBER, "minDaysLeft": (int, type(None)),
-           "weeklyLimit": (int, type(None)), "note": str, "active": bool, "bookDays": int, "minUnits": int}
+           "weeklyLimit": (int, type(None)), "note": str, "active": bool, "bookDays": int, "minUnits": int, "closed": list}
 TOTALS = {"stockUnits": int, "goodButTooOld": dict, "expired": dict, "exactlyOnLimit": int, "waiting": dict, "doNothing": NUMBER,
-          "decidedCash": NUMBER, "wait": dict, "askFirst": dict, "range": list, "notice": dict}
+          "decidedCash": NUMBER, "agreedCash": NUMBER, "wait": dict, "askFirst": dict, "range": list, "notice": dict}
 NEXT = {"today": str, "until": str, "lots": list, "short": list, "buying": list, "sellAhead": dict}
 NEXT_LOT = {"lot": str, "lotNumber": str, "item": str, "name": str, "units": int, "cost": NUMBER, "expires": str, "daysLeft": int,
             "lastShipDay": str, "taken": int, "leftOver": int, "blockedBy": list, "orders": list}

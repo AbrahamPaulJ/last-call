@@ -118,11 +118,12 @@ ClassMethod LoadData(folder As %String) As %Status
 
 ClassMethod StartingPoint() As %Status
 {
-    kill ^LastCall("today"), ^LastCall("weather")
+    kill ^LastCall("today"), ^LastCall("weather"), ^LastCall("door"), ^LastCall("doorKey"), ^LastCall("news")
     &sql(UPDATE SC_Data.ProductInventory SET status = NULL WHERE status %STARTSWITH 'Last Call')
     do ..DropAnalyses()
     &sql(DELETE FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'LastCall')
     &sql(DELETE FROM SC_Data.LotDecision)
+    &sql(DELETE FROM SC_Data.DoorAnswer)
     quit ##class(SC.Data.DisposalChannel).Reset()
 }
 

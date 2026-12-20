@@ -21,6 +21,9 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/api/decisions" Method="POST" Call="Decide"/>
   <Route Url="/api/decisions/undo" Method="POST" Call="Undo"/>
   <Route Url="/api/decisions/gone" Method="POST" Call="Gone"/>
+  <Route Url="/api/doors/:key" Method="GET" Call="Door"/>
+  <Route Url="/api/doors/:key" Method="POST" Call="DoorAnswers"/>
+  <Route Url="/api/news" Method="GET" Call="News"/>
   <Route Url="/api/lots/:lot/sco" Method="GET" Call="InSco"/>
   <Route Url="/api/next-in-line" Method="GET" Call="NextInLine"/>
   <Route Url="/api/warehouse" Method="GET" Call="Warehouse"/>
@@ -70,6 +73,25 @@ ClassMethod Undo() As %Status
 ClassMethod Gone() As %Status
 {
     try { set body = ..Body(), sc = ..Answer(##class(LastCall.Decisions).Gone(body.decision, body.gone)) } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+/// The page of the grocer or the food bank: what is offered to them, and nothing else.
+ClassMethod Door(key As %String) As %Status
+{
+    try { set sc = ..Answer(##class(LastCall.Planner).Call("door", ##class(LastCall.Decisions).DoorOf(key))) } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+ClassMethod DoorAnswers(key As %String) As %Status
+{
+    try { set sc = ..Answer(##class(LastCall.Decisions).Answer(key, ..List("answers"))) } catch ex { set sc = ..Problem(ex) }
+    quit sc
+}
+
+ClassMethod News() As %Status
+{
+    try { set sc = ..Answer(##class(LastCall.Decisions).News()) } catch ex { set sc = ..Problem(ex) }
     quit sc
 }
 

@@ -43,6 +43,22 @@ def decisions():
            FROM SC_Data.LotDecision WHERE status IN ('approved', 'gone') ORDER BY ID DESC""")]
 
 
+def answers():
+    """What the grocer and the food bank said, as far as it still counts."""
+    fields = "channel decision lot item asked accepted askFirst".split()
+    return [dict(zip(fields, r), asked=int(r[4]), accepted=int(r[5]), askFirst=bool(int(r[6] or 0))) for r in rows(
+        "SELECT channel, decisionId, lotId, productId, asked, accepted, askFirst FROM SC_Data.DoorAnswer WHERE status = 'counts' ORDER BY ID")]
+
+
+def news():
+    """How many times somebody has answered."""
+    return iris.cls("LastCall.Decisions").AnswerCount()
+
+
+def door_key(channel):
+    return iris.cls("LastCall.Decisions").DoorKey(channel)
+
+
 def bom():
     out = {}
     for product, item, n in rows("SELECT productId, itemId, quantity FROM SC_Data.BOM"):

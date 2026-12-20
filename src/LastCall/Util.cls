@@ -60,7 +60,7 @@ ClassMethod DecisionState(lotUid As %String, quantity As %Numeric, expires As %S
 {
     set age = ..Age(quantity, expires)
     if (age '= "Expired") && (age '= "TooOld") quit "NotNeeded"
-    quit $select(##class(SC.Data.LotDecision).Current(lotUid) '= "": "Decided", 1: "NeedsDecision")
+    quit $select(##class(SC.Data.LotDecision).Placed(lotUid) >= quantity: "Decided", 1: "NeedsDecision")
 }
 
 /// Was a date met? OnTime when done on or before the promised day, Late after it, NotDelivered when still on the road.

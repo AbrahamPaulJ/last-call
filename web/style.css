@@ -282,3 +282,24 @@ dialog dd{margin:0;overflow-wrap:anywhere}
   #print th,#print td{border-color:#000;color:#000}
   #print .box{display:inline-block;width:14pt;height:14pt;border:1.5pt solid #000}
 }
+
+/* the handshake: who was asked, what they said, what came back */
+a.button{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);border-radius:2px;font-weight:600;text-decoration:none}
+a.button:hover{background:var(--night)}
+.blocks i.in.yes,.scale i.in.yes{background:var(--safeText);border-color:var(--safeText)}
+.asked{margin-top:10px;padding-top:10px;border-top:1px solid var(--rule)}
+.back{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:14px 0 4px;padding:12px;border-left:6px solid var(--hot);background:var(--night2)}
+.back p{flex:1 1 260px;margin:0}
+.words summary{color:var(--soft)}
+.visitor{padding-bottom:150px}
+.visit{padding:12px var(--pad) 0}
+.visit .l3{max-width:34em}
+.visitor .block h3{margin:18px 0 0;font:600 20px/1.2 var(--cond);font-stretch:75%;letter-spacing:.02em}
+.offer{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:0 44px}
+.offer li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 0;border-top:1px solid var(--rule)}
+.offer .what{flex:1 1 180px;display:flex;flex-direction:column;min-width:0}
+.offer .what .soft{font-size:13.5px}
+.offer .put input{width:6.2em}
+.sendbar{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:12px var(--pad);background:var(--night2);border-top:2px solid var(--ink)}
+.sendbar p{flex:1 1 220px;margin:0;font-size:17px}
+.sendbar .soft{display:block;font-size:13.5px}

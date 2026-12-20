@@ -87,6 +87,7 @@ ClassMethod InSco(lotUid As %String) As %DynamicObject
     if out.inventory.%Size() = 0 throw ##class(%Exception.General).%New("LastCall", 404, , "No such lot.")
     set out.issues = ..Rows("SELECT uid, description, status, severity, resolutionType, resolutionUser, resolutionNote, closeTime FROM SC_Data.Issue WHERE impactedObjectId = ? AND triggerObjectId = 'LastCallLotsToDecide' ORDER BY ID DESC", lotUid)
     set out.decisions = ..Rows("SELECT uid, status, summary, expectedCash, asRecommended, decidedBy, TO_CHAR(decidedOn, 'YYYY-MM-DD') AS decidedOn, recordCreatedTime FROM SC_Data.LotDecision WHERE lotId = ? ORDER BY ID DESC", lotUid)
+    set out.answers = ..Rows("SELECT channel, asked, accepted, status, TO_CHAR(answeredOn, 'YYYY-MM-DD') AS answeredOn, decisionId FROM SC_Data.DoorAnswer WHERE lotId = ? ORDER BY ID DESC", lotUid)
     set out.scenarios = [], issue = ##class(LastCall.Decisions).IssueOf(lotUid)
     if $isobject(issue) {
         set analysis = issue.getLatestAnalysis()

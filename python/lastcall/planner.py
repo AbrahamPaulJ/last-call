@@ -94,6 +94,11 @@ def bin_line(channel, units, expires, today):
     return dict(_line(channel, units, by, 0), askFirst=True, bookBy=work_day_after(today).isoformat())  # the call is due now
 
 
+def settled_bin(line):
+    """The food bank has answered, so nobody has to ask again."""
+    return {k: v for k, v in line.items() if k not in ("askFirst", "bookBy")}
+
+
 def _trips(channel, group, left, today, used):
     """Which lots of one item go to a channel, and in which week: {lot: (week, units, by)}.
 
@@ -188,7 +193,8 @@ def plan(lots, channels, today, taken=(), recipes=None):
 
     lots      [{lot, item, category, units, expires, unitCost}]; expired lots are allowed
     channels  [{uid, payPercent, costEach, minDaysLeft, weeklyLimit, active, bookDays, minUnits}]
-              weeklyLimit None: no limit. bookDays: working days between the call and the pickup
+              weeklyLimit None: no limit. bookDays: working days between the call and the pickup.
+              closed: items they were offered and took less of, so they are not offered more
     taken     lines already promised: [{channel, item, week, units}]; they use up the weekly limits
     recipes   {product: {price, parts}} for short-life baskets; leave out for none
     returns   {lot: [line, ...]} where a line is {channel, units, by, week, cash}, plus bookBy for a pickup
@@ -216,7 +222,7 @@ def plan(lots, channels, today, taken=(), recipes=None):
     for item, group in items.items():
         cost = group[0]["unitCost"]
         for channel in sorted(limited, key=lambda c: -pay_each(c, cost)):
-            if pay_each(channel, cost) <= 0:
+            if pay_each(channel, cost) <= 0 or item in channel.get("closed", ()):
                 continue
             promised = {day(w): units for (uid, i, w), units in used.items() if (uid, i) == (channel["uid"], item)}
             for uid, (week, units, by) in _trips(channel, group, left, today, promised).items():
@@ -232,6 +238,9 @@ def plan(lots, channels, today, taken=(), recipes=None):
         if not rest:
             continue
         if is_open(by_uid["foodbank"], lot["expires"], today):
+            if lot["item"] in by_uid["foodbank"].get("closed", ()):  # they were asked and took less
+                result[lot["lot"]].append(settled_bin(bin_line(by_uid["bin"], rest, lot["expires"], today)))
+                continue
             result[lot["lot"]].append(_line(by_uid["foodbank"], rest, last_day(by_uid["foodbank"], lot["expires"]), lot["unitCost"]))
         else:
             result[lot["lot"]].append(bin_line(by_uid["bin"], rest, lot["expires"], today))

@@ -14,6 +14,7 @@
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="SC.Data.DampSpell.CLS"/>
       <Resource Name="SC.Data.DisposalChannel.CLS"/>
+      <Resource Name="SC.Data.DoorAnswer.CLS"/>
       <Resource Name="SC.Data.HumidityReading.CLS"/>
       <Resource Name="SC.Data.LotDecision.CLS"/>
       <Resource Name="LastCall.PKG"/>
