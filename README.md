@@ -168,7 +168,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
 | Online Demo | | |
 | Implement an InterSystems Community Idea | | |
-| Find a Bug in Supply Chain Orchestrator | | |
+| Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | | |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
@@ -176,7 +176,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 
 ## Who made this, and how
 
-Abraham Paul Jaison, Adelaide. I picked the problem and decided what the app should do. Claude Code (Anthropic) wrote most of the code and
+Abraham Jaison, Adelaide. I picked the problem and decided what the app should do. Claude Code (Anthropic) wrote most of the code and
 drafted this text. The app itself uses no AI model: every recommendation follows the rules above and can be checked by hand.
 
 MIT licence. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). Dataset by InterSystems, from

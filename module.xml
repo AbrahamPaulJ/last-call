@@ -7,7 +7,7 @@
       <Description>Last Call for InterSystems Supply Chain Orchestrator: what to do with each lot that is too old for stores, by which day, and what that saves.</Description>
       <Keywords>supply chain orchestrator, SCO, inventory, expiry, embedded python</Keywords>
       <Author>
-        <Person>Abraham Paul Jaison</Person>
+        <Person>Abraham Jaison</Person>
         <License>MIT</License>
       </Author>
       <Packaging>module</Packaging>
