@@ -157,18 +157,17 @@ function say(p) {
 function ways(p) {
   const c = p.choices, box = $('#ways'), until = p.totals.wait.until;
   if (!p.lots.length) { box.innerHTML = `<h2>Nothing left to choose</h2><p class="soft">Every lot has a place to go. Step 3 shows who still has to say yes.</p>`; return; }
-  const top = Math.max(1, ...c.map(x => x.cash)), low = Math.min(0, ...c.map(x => x.cash)), span = top - low, zero = 100 * -low / span, plan = c[0];
+  const plan = c[0];
   const name = { plan: 'Follow the plan today', wait: `Wait until ${weekday(until)}`, give: 'Sell nothing: food bank, then bin', bin: 'Bin all of it' };
   const note = x => (x.key === 'plan' ? 'what step 2 asks you to approve' : `${usd(plan.cash - x.cash)} less than the plan`);
   const row = x => {
-    const all = x.sold + x.given + x.binned || 1, width = 100 * Math.abs(x.cash) / span;
+    const all = x.sold + x.given + x.binned || 1;
     return `<li class="way4 ${x.key}${x.cash < 0 ? ' neg' : ''}"><div class="w4h"><span><b>${name[x.key]}</b> <span class="soft">${note(x)}</span></span><span class="amt num">${usd(x.cash)}</span></div>
-      <div class="w4bar" aria-hidden="true"><i style="left:${(x.cash < 0 ? zero - width : zero).toFixed(2)}%;width:${width.toFixed(2)}%"></i><u style="left:${zero.toFixed(2)}%"></u></div>
       <div class="w4u" role="img" aria-label="${n(x.sold)} units sold, ${n(x.given)} given away, ${n(x.binned)} binned">${['sold', 'given', 'binned'].map(k => (x[k] ? `<i class="${k}" style="flex:${x[k] / all}"></i>` : '')).join('')}</div>
       <p class="soft num">${[x.sold ? `${n(x.sold)} sold` : '', x.given ? `${n(x.given)} given away` : '', x.binned ? `${n(x.binned)} binned` : ''].filter(Boolean).join(', ')}</p></li>`;
   };
   box.innerHTML = `<h2>Four ways through today</h2>
-    <p class="soft">For the ${s(p.lots.length, 'lot')} still open: ${n(c[3].binned)} units of food. The money is our estimate, like every dollar here.</p>
+    <p class="soft">For the ${s(p.lots.length, 'lot')} still open: ${n(c[3].binned)} units of food. The money is our estimate, like every dollar here. Each bar shows where those units go.</p>
     <ul class="ways4">${c.map(row).join('')}</ul>
     <p class="legend w4k"><span><i class="k sold"></i>sold</span><span><i class="k given"></i>given to the food bank</span><span><i class="k binned"></i>binned, or asked about first</span></p>`;
 }

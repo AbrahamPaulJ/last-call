@@ -367,12 +367,7 @@ a.button.main:hover{background:#ff9645}
 .w4h b{font-size:16.5px}
 .w4h .soft{font-size:13.5px}
 .w4h .amt{font:700 27px/1 var(--cond);font-stretch:75%}
-.w4bar{position:relative;height:16px;margin:6px 0 5px}
-.w4bar i{position:absolute;top:0;bottom:0;background:#51607f;transition:left .5s,width .5s}
-.plan .w4bar i{background:var(--open)}
-.neg .w4bar i{background:none;border:1.5px dashed var(--soft)}
-.w4bar u{position:absolute;top:-3px;bottom:-3px;width:0;border-left:1.5px solid var(--ink)}
-.w4u{display:flex;gap:2px;height:8px}
+.w4u{display:flex;gap:2px;height:14px;margin:8px 0 5px}
 .w4u i{min-width:0}
 .sold{background:var(--ink)}.given{border:1.5px solid var(--ink)}.binned{border:1.5px dashed var(--soft)}
 .way4 p{margin:4px 0 0;font-size:13.5px}
