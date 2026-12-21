@@ -6,8 +6,9 @@
 
 **TL;DR** On Dec 11, 54% of CrunchCo's warehouse can no longer ship to a store. Most of it is not past its date: 61,189 units, $317,034
 at cost, with fewer than 21 days left. Last Call tells Sam what to do with every one of those lots, by which working day, and what
-waiting costs: **about $10,700 is gone by Monday**, if a local grocer pays 20% of cost and takes it the same day. Both are
-[our assumptions](#what-is-data-and-what-is-an-assumption); if the grocer needs a day's notice it is $1,526. Sam
+waiting costs: **$5,500 to $15,900 is gone by Monday**, as a local grocer pays 10% to 30% of cost and takes it the same day
+(at 20%, about $10,700 is gone). The buyers and their prices are [our assumptions](#what-is-data-and-what-is-an-assumption), not CrunchCo's data; if the
+grocer needs a day's notice, only $1,526 is lost by waiting. Sam
 approves or changes it, and InterSystems Supply Chain Orchestrator (SCO) records the decision and closes its issue. Then **the grocer and the food
 bank answer on a page of their own**: all, some or none. What they leave comes back to Sam with the next best plan, and money counts as agreed only
 after a yes.
