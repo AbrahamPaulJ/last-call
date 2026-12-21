@@ -242,7 +242,7 @@ zpm "load /path/to/last-call"
 do ##class(LastCall.Setup).InstallFromPackage()
 ```
 
-The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.2.0` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
+The last line prints every step and takes about a minute. It worked when `zpm "list"` shows `last-call 1.2.1` and `http://<host>:<port>/lastcall/api/health` gives the number of lots and issues. Stock
 quantities already in SCO stay as they are; empty cost, value and lot number fields are filled. The setup restarts SCO's production and lets it analyse
 one issue a second instead of one every 30 seconds. Only an empty SCO gets the CrunchCo files. The weather comes from Open-Meteo, for the week of the
 app's day. That day is fixed to the contest snapshot, Dec 11 2026 to Jan 1 2027.

@@ -8,6 +8,18 @@
   --cond:Bahnschrift,"Last Call Condensed","Arial Narrow",sans-serif;
   --body:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
 }
+/* Light page: the same roles, daylight colours. Dark stays the first look; the switch is in the top bar. */
+:root[data-theme=light]{
+  --night:#f6f5f1; --night2:#e8ebf1; --rule:#c9d0dd; --dash:#6b7894;
+  --ink:#121a2b; --soft:#4a566e; --open:#c65a0c; --hot:#9a6b00; --safe:#2f66cf; --safeText:#1f4fae;
+  color-scheme:light;
+}
+:root[data-theme=light] button.main,:root[data-theme=light] a.button.main{color:#fff}
+:root[data-theme=light] button.main:hover,:root[data-theme=light] a.button.main:hover{background:#a94b08}
+:root[data-theme=light] #toast.bad{color:#fff}
+:root[data-theme=light] .curl,:root[data-theme=light] .json{background:#eceff5}
+:root[data-theme=light] .hours i,:root[data-theme=light] .track i.two,:root[data-theme=light] .k.q,:root[data-theme=light] .w4bar i,:root[data-theme=light] .agebar .g,:root[data-theme=light] .exp .g,:root[data-theme=light] .k.g{background:#8d99b3}
+:root[data-theme=light] .track i,:root[data-theme=light] .k.p,:root[data-theme=light] .meter i{background:#b8c2d6}
 *{box-sizing:border-box}
 body{margin:0;padding-bottom:84px;background:var(--night);color:var(--ink);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%}
 main{min-height:100vh}
@@ -227,6 +239,8 @@ code{font-size:13px;overflow-wrap:anywhere}
 #toast.on{visibility:visible;transform:none;transition:transform .25s}
 #toast.bad{background:var(--hot);color:var(--night)}
 #toast button{flex:none;border-color:currentColor;color:inherit;background:none}
+#toast{padding-right:calc(var(--pad) + 52px)}
+#toast .x{position:absolute;right:max(8px,calc(var(--pad) - 8px));top:50%;transform:translateY(-50%);min-width:44px;min-height:44px;padding:0;border:0;font-size:26px;line-height:1}
 
 @media (max-width:899px){
   :root{--wcol:104px;--dcol:84px}

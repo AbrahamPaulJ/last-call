@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Last Call",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "What to do with stock that can no longer ship to stores, on InterSystems Supply Chain Orchestrator. Every press on the Last Call page is one of these routes. The page and this API both live under /lastcall. LastCall.Docs makes /lastcall/docs from the routes and comments below."
   },
   "servers": [

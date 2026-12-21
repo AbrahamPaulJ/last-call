@@ -30,15 +30,26 @@ async function api(method, path, body) {
 const channel = uid => state.plan.channels.find(c => c.uid === uid) || { name: uid };
 const kind = cash => (cash > 0 ? 'pay' : cash < 0 ? 'cost' : 'free');
 
+/* Light or dark: the switch in the top bar, kept in this browser. */
+function showTheme() {
+  const b = $('#theme'), light = document.documentElement.dataset.theme === 'light';
+  if (!b) return;
+  b.textContent = light ? 'Dark' : 'Light';
+  b.setAttribute('aria-label', light ? 'Switch to the dark page' : 'Switch to the light page');
+}
+showTheme();
+
 let toastTimer;
+function hideToast() { $('#toast').className = ''; document.body.style.setProperty('--toast-h', '0px'); }
 function toast(text, { undo, bad } = {}) {
   const t = $('#toast');
   t.className = 'on' + (bad ? ' bad' : '');
-  t.innerHTML = `<span>${esc(text)}</span>` + (undo ? `<button type="button" data-act="undo" data-ids="${esc(undo.join(','))}">Undo</button>` : '');
+  t.innerHTML = `<span>${esc(text)}</span>` + (undo ? `<button type="button" data-act="undo" data-ids="${esc(undo.join(','))}">Undo</button>` : '')
+    + '<button type="button" class="x" data-act="closetoast" aria-label="Close this message">&times;</button>';
   // The bar sits over the bottom of the page: give the step that much room, so it never covers Next.
   document.body.style.setProperty('--toast-h', `${t.offsetHeight}px`);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = ''; document.body.style.setProperty('--toast-h', '0px'); }, undo ? 14000 : 7000);
+  toastTimer = setTimeout(hideToast, undo ? 14000 : 7000);
 }
 
 /* A number that walks to its new value, so Sam sees which totals an action moved. */
@@ -910,6 +921,13 @@ const acts = {
   toprices: () => { acts.assume(); $('#change').open = true; },
   closeassume: () => $('#assume').close(),
   print: () => printSheet(),
+  theme: () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+    localStorage.setItem('lastcall-theme', light ? 'light' : 'dark');
+    showTheme();
+  },
+  closetoast: () => { clearTimeout(toastTimer); hideToast(); },
   printday: () => { $('#print').innerHTML = dayReport(state.plan, state.line, state.wh); window.print(); },
   preview: b => { state.preview = b.dataset.key; renderAsk(state.plan); $(`[data-act=preview][data-key="${b.dataset.key}"]`)?.focus({ preventScroll: true }); },
   sub: b => { state.sub[b.dataset.step] = b.dataset.sub; run(async () => { await RENDER[state.tab](state.plan); $(`[data-act=sub][data-sub="${b.dataset.sub}"]`)?.focus({ preventScroll: true }); }); },

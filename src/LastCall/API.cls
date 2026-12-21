@@ -7,7 +7,7 @@ Class LastCall.API Extends LastCall.Docs
 
 Parameter DOCSTITLE = "Last Call";
 
-Parameter DOCSVERSION = "1.2.0";
+Parameter DOCSVERSION = "1.2.1";
 
 Parameter CONTENTTYPE = "application/json";
 
