@@ -112,11 +112,19 @@ function sheet(p) {
   $('#scoclosed').textContent = p.sco.closed ? `${n(p.sco.closed)} closed` : 'every press moves this';
 }
 
+/* Draw a step. Drawn again after a press on the same step, every scrolled list keeps its place. */
 function stage(key, html) {
-  const m = $('#main');
+  const m = $('#main'), same = m.dataset.step === key;
+  const where = e => { const p = []; for (; e !== m; e = e.parentElement) p.unshift([...e.parentElement.children].indexOf(e)); return p; };
+  const kept = same ? [...m.querySelectorAll('*')].filter(e => e.scrollTop || e.scrollLeft).map(e => [where(e), e.scrollTop, e.scrollLeft]) : [];
+  const top = same ? m.scrollTop : 0;
   m.dataset.step = key;
   m.innerHTML = html;
-  m.scrollTop = 0;
+  for (const [p, y, x] of kept) {
+    const e = p.reduce((at, i) => at && at.children[i], m);
+    if (e) { e.scrollTop = y; e.scrollLeft = x; }
+  }
+  m.scrollTop = top;
 }
 const head = (key, title, sub = '', extra = '') => `<div><p class="eyebrow">Step ${stepNo(key)} of ${STEPS.length}, ${nice(state.plan.today)}</p><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${extra}`;
 function foot(key, done, note = '') {
