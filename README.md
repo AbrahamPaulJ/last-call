@@ -162,6 +162,14 @@ SQL port on `localhost:51972` (namespace `SC`), and the login `lastcall_bi` / `l
 It is a demo login like the image's own. Tests count the three tables against the KPIs and log in as that reader through the SQL port: SCO's
 tables, updates and deletes are refused.
 
+**Power BI.** [bi/last-call.pbip](bi/last-call.pbip) is a Power BI Project: plain text files, no `.pbix`. With the app running, open it in Power BI
+Desktop and press **Refresh now** on the bar above the page (or **Home > Refresh**). If it asks how to sign in to the web source, pick **Anonymous**.
+It reads `shipments.csv` from the parameter `BaseUrl`, `http://localhost:52773/lastcall/` by default; on another port, change it under **Transform
+data > Edit parameters**. One page: a supplier slicer, shipments per supplier on time or late against the promised day, and that supplier's overdue
+trucks. It opens on Cocoa Ridge Chocolatiers: 8 overdue trucks, 4,870 units, the same as step 6, The round.
+
+![Power BI report on Last Call](docs/img/powerbi.png)
+
 **How fast.** On our machine (the 16 GB laptop from the Install table), 20 calls each from the same computer, Dec 21:
 
 | Route | Median | Slowest of 20 |
@@ -271,7 +279,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Bonus Title | Proof | Added |
 |---|---|---|
 | Build Your Own Dataset | New SCO tables the app runs on: [HumidityReading](src/SC/Data/HumidityReading.cls) (filled from [recorded weather](weather/recorded.json)), [DampSpell](src/SC/Data/DampSpell.cls), [DisposalChannel](src/SC/Data/DisposalChannel.cls), [LotDecision](src/SC/Data/LotDecision.cls), [DoorAnswer](src/SC/Data/DoorAnswer.cls), [OrderHold](src/SC/Data/OrderHold.cls) | + |
-| Business Intelligence Visualization | | |
+| Business Intelligence Visualization | Power BI report on the shipments table (the same rules as the SQL view `LastCall_BI.Shipments`): pick a supplier, see its late and overdue shipments, decide whom to call. [bi/last-call.pbip](bi/last-call.pbip), [picture](docs/img/powerbi.png) | + |
 | Embedded Python | [planner.py](python/lastcall/planner.py), [service.py](python/lastcall/service.py), [load_data.py](python/lastcall/load_data.py), called from [Planner.cls](src/LastCall/Planner.cls) | + |
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |

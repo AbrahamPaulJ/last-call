@@ -1,0 +1,6 @@
+/// Where Last Call runs, with the slash at the end. Change it if your server uses another port.
+expression BaseUrl = "http://localhost:52773/lastcall/" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: aedcaaef-173e-5454-8301-f15e91cb8ec2
+
+	annotation PBI_ResultType = Text
+

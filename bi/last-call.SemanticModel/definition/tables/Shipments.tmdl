@@ -1,0 +1,122 @@
+table Shipments
+	lineageTag: 7155eb0d-ea6e-5b0b-8e63-47f42e41ea68
+
+	/// Distinct shipments (a truck can carry several lines).
+	measure 'Shipment count' = DISTINCTCOUNT(Shipments[Shipment])
+		formatString: 0
+		lineageTag: 2ae11e4f-abbd-5c94-8132-425274cdc6a4
+
+	column Supplier
+		dataType: string
+		lineageTag: ef8a66ce-914a-599e-afe9-b4eca85f983f
+		summarizeBy: none
+		sourceColumn: Supplier
+
+		annotation SummarizationSetBy = Automatic
+
+	column Shipment
+		dataType: string
+		lineageTag: 8beaad6a-da20-54ec-b6bb-9303c5c9c847
+		summarizeBy: none
+		sourceColumn: Shipment
+
+		annotation SummarizationSetBy = Automatic
+
+	column Status
+		dataType: string
+		lineageTag: e265678e-e70f-5304-b9ee-f13454cb34af
+		summarizeBy: none
+		sourceColumn: Status
+
+		annotation SummarizationSetBy = Automatic
+
+	column ShippedOn
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 73a5c918-cb1a-5d65-bcc9-5386d3bb59c9
+		summarizeBy: none
+		sourceColumn: ShippedOn
+
+		annotation SummarizationSetBy = Automatic
+
+	column PromisedDay
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 67437019-8755-5980-bdfd-ecab8932fb24
+		summarizeBy: none
+		sourceColumn: PromisedDay
+
+		annotation SummarizationSetBy = Automatic
+
+	column OrderDay
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 7bda0b0a-06b2-5662-b850-807dba99650e
+		summarizeBy: none
+		sourceColumn: OrderDay
+
+		annotation SummarizationSetBy = Automatic
+
+	column ArrivedDay
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 2f32ab51-8123-5fe1-b208-162288eae235
+		summarizeBy: none
+		sourceColumn: ArrivedDay
+
+		annotation SummarizationSetBy = Automatic
+
+	column AgainstPromise
+		dataType: string
+		lineageTag: 762e76f2-cb8d-5c4c-bbd1-a40a96add8cd
+		summarizeBy: none
+		sourceColumn: AgainstPromise
+
+		annotation SummarizationSetBy = Automatic
+
+	column AgainstOrder
+		dataType: string
+		lineageTag: 504bd216-b87a-5d25-9a70-6d1ace4a4911
+		summarizeBy: none
+		sourceColumn: AgainstOrder
+
+		annotation SummarizationSetBy = Automatic
+
+	column Overdue
+		dataType: string
+		lineageTag: 239cd562-b0c4-520b-a516-b00816df3745
+		summarizeBy: none
+		sourceColumn: Overdue
+
+		annotation SummarizationSetBy = Automatic
+
+	column DaysLate
+		dataType: int64
+		formatString: 0
+		lineageTag: 1234ac0b-1541-5a41-ab55-080b6edde6c5
+		summarizeBy: sum
+		sourceColumn: DaysLate
+
+		annotation SummarizationSetBy = Automatic
+
+	column Units
+		dataType: int64
+		formatString: #,0
+		lineageTag: 2bc0dd11-c62e-59ce-b7b8-ad253f211e0a
+		summarizeBy: sum
+		sourceColumn: Units
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Shipments = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(Web.Contents(BaseUrl, [RelativePath = "api/reports/shipments.csv"]), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Blanks = Table.ReplaceValue(Promoted, "", null, Replacer.ReplaceValue, {"ShippedOn", "PromisedDay", "OrderDay", "ArrivedDay"}),
+				    Typed = Table.TransformColumnTypes(Blanks, {{"Supplier", type text}, {"Shipment", type text}, {"Status", type text}, {"ShippedOn", type date}, {"PromisedDay", type date}, {"OrderDay", type date}, {"ArrivedDay", type date}, {"AgainstPromise", type text}, {"AgainstOrder", type text}, {"Overdue", type text}, {"DaysLate", Int64.Type}, {"Units", Int64.Type}}, "en-US")
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table
