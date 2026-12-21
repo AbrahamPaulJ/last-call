@@ -335,7 +335,7 @@ a.button:hover{background:var(--night)}
 .sheetlinks a{display:inline-flex;align-items:center;min-height:40px}
 .sheetlinks .link{font-size:13.5px;font-weight:400;text-align:left}
 
-.stage{display:flex;flex-direction:column;min-height:100%}
+.stage{display:flex;flex-direction:column;min-height:100%;padding-bottom:var(--toast-h,0px);transition:padding-bottom .25s}
 .shd{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 28px;padding:12px var(--pad) 10px}
 .shd>div:first-child{flex:1 1 420px;min-width:0}
 .shd .subs{flex:1 1 100%}

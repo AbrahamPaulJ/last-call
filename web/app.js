@@ -35,8 +35,10 @@ function toast(text, { undo, bad } = {}) {
   const t = $('#toast');
   t.className = 'on' + (bad ? ' bad' : '');
   t.innerHTML = `<span>${esc(text)}</span>` + (undo ? `<button type="button" data-act="undo" data-ids="${esc(undo.join(','))}">Undo</button>` : '');
+  // The bar sits over the bottom of the page: give the step that much room, so it never covers Next.
+  document.body.style.setProperty('--toast-h', `${t.offsetHeight}px`);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = ''; }, undo ? 14000 : 7000);
+  toastTimer = setTimeout(() => { t.className = ''; document.body.style.setProperty('--toast-h', '0px'); }, undo ? 14000 : 7000);
 }
 
 /* A number that walks to its new value, so Sam sees which totals an action moved. */
