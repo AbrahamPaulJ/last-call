@@ -33,7 +33,7 @@ Step 3: Sam's page with the grocer's page as a phone beside it. The grocer answe
 
 ![Step 3, Ask: the page of the grocer beside the page of Sam](docs/img/answer.png)
 
-Step 6: seven gauges from SCO Business KPIs with SCO's own thresholds, and one of them looked at closely:
+Step 6: seven gauges from SCO Business KPIs, four of them with SCO's own thresholds, and one of them looked at closely:
 
 ![Step 6, The round: KPI gauges and stock by age](docs/img/round.png)
 
@@ -59,7 +59,7 @@ column. On a phone the steps become a strip at the top and the page scrolls.
    keeps one issue open per supplier until they answer. Say yes as one of them: their purchase orders in SCO get smaller. Undo puts them back.
    Three more tabs: the lots that cross the 21-day line this week with the store orders that can still take them, 36,547 units to sell ahead by
    early January, and the trucks to call about.
-6. **The round.** Seven gauges, read from SCO Business KPIs, each against the watching and warning thresholds stored in SCO. Press one to look
+6. **The round.** Seven gauges, read from SCO Business KPIs, four of them against the watching and warning thresholds stored in SCO. Press one to look
    closer: stock by age and by the date on the pack, suppliers (press one for its overdue trucks), store orders, humidity. "Which lot do I pick
    next?" shows the answer, the curl line and the JSON. Under every panel "Where these numbers come from" names the KPI, the cube and the query.
 7. **Close the day.** What was done on one page, "Print the day report, or save it as PDF", and the CSV files. Then "Go to Mon Dec 14". Press it
@@ -111,7 +111,7 @@ first, bin it if they say no", and counts it as binned until they say yes. Check
 | 1. Supplier performance | 59.6% of deliveries came by the day the supplier promised. By the date on our own order it is 82.8%. Both are shown per supplier. This counts deliveries that have arrived; 22 more are overdue and still on the road. | Analytics cube on `SC.Data.SupplyShipment`, two Business KPIs | [Suppliers.cls](src/LastCall/Cube/Suppliers.cls), [Setup.cls](src/LastCall/Setup.cls) |
 | 2. Next-expiring lot | `GET /lastcall/api/next-lot/PART007`, with the skipped lots and why. Try it in step 6, or on the [API page](#reports-and-the-api-page) | IRIS REST on `SC.Data.ProductInventory` | [NextLot.cls](src/LastCall/NextLot.cls), [Docs.cls](src/LastCall/Docs.cls) |
 | 3. Humidity alerts | One SCO issue per damp spell, not one per hour | Business service (HTTP), BPL process, DTL, custom SCO objects, cube, Business KPI that raises the issue | [Weather](src/LastCall/Weather) |
-| 4. Dashboard | Step 6, "The round": seven gauges with thresholds, five panels, the query behind each chart. And an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs with thresholds, MDX, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
+| 4. Dashboard | Step 6, "The round": seven gauges, four of them with thresholds, five panels, the query behind each chart. And an IRIS BI dashboard with the same numbers | Five cubes, seven Business KPIs (four with thresholds), MDX, IRIS BI dashboard | [Dashboard.cls](src/LastCall/Dashboard.cls), [Warehouse.cls](src/LastCall/Warehouse.cls) |
 
 The IRIS BI dashboard is at
 [Last Call/Warehouse](http://localhost:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Last%20Call/Warehouse.dashboard).
@@ -136,7 +136,7 @@ test adds them up against the plan.
 **The API page.** Open **http://localhost:52773/lastcall/docs**. It lists
 every route with its parameters and examples, runs a request when you press "Try it", and shows the curl line and the answer. Nobody wrote that
 page by hand: [LastCall.Docs](src/LastCall/Docs.cls) makes it, and the OpenAPI description behind it, from the `UrlMap` and the `///` comments of
-the REST class. Any `%CSP.REST` class gets the same by changing one line:
+the REST class. A class that extends `%CSP.REST` directly and has no `OnPreDispatch` of its own gets the same by changing one line:
 
 ```objectscript
 Class My.API Extends LastCall.Docs    // instead of %CSP.REST
@@ -285,7 +285,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
 | Online Demo | https://last-call.longtail-apps.workers.dev/ no credentials needed, one private SCO container per visitor | + |
-| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767) Automatically Expose Interactive API Documentation: [LastCall.Docs](src/LastCall/Docs.cls) gives any REST class `/docs` with "Try it" from its own routes and comments. Ours: `/lastcall/docs`. [How it helps Sam](#reports-and-the-api-page) | + |
+| Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767) Automatically Expose Interactive API Documentation: [LastCall.Docs](src/LastCall/Docs.cls) gives a REST class without its own `OnPreDispatch` the page `/docs` with "Try it" from its own routes and comments. Ours: `/lastcall/docs`. [How it helps Sam](#reports-and-the-api-page) | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
 | First Article on Developer Community | | |
