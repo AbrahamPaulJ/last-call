@@ -290,7 +290,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
-| Video | | |
+| Video | [Sam's day in seven steps, under 3 minutes](https://youtu.be/ecrZHjAqUfo) | + |
 
 ## Who made this, and how
 
