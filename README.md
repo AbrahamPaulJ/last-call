@@ -288,7 +288,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767) Automatically Expose Interactive API Documentation: [LastCall.Docs](src/LastCall/Docs.cls) gives a REST class without its own `OnPreDispatch` the page `/docs` with "Try it" from its own routes and comments. Ours: `/lastcall/docs`. [How it helps Sam](#reports-and-the-api-page) | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
-| First Article on Developer Community | | |
+| First Article on Developer Community | [Building Last Call with InterSystems Supply Chain Orchestrator](https://community.intersystems.com/post/building-last-call-intersystems-supply-chain-orchestrator) | + |
 | Second Article on Developer Community | | |
 | Video | [Sam's day in seven steps, under 3 minutes](https://youtu.be/ecrZHjAqUfo) | + |
 
