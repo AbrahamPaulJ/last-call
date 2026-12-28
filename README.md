@@ -289,7 +289,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
 | First Article on Developer Community | [Building Last Call with InterSystems Supply Chain Orchestrator](https://community.intersystems.com/post/building-last-call-intersystems-supply-chain-orchestrator) | + |
-| Second Article on Developer Community | | |
+| Second Article on Developer Community | [Is my supplier late? Two answers from the same data](https://community.intersystems.com/post/my-supplier-late-two-answers-same-data) | + |
 | Video | [Sam's day in seven steps, under 3 minutes](https://youtu.be/ecrZHjAqUfo) | + |
 
 ## Who made this, and how
