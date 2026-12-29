@@ -1,6 +1,6 @@
 # Last Call
 
-**Try it now: https://last-call.longtail-apps.workers.dev/** No login. In a few seconds you get a warehouse of your own for an hour, with the real SCO behind it, so press everything.
+The online demo ran during the contest in December 2026 and is offline now. To try Last Call, run it [on your own machine](#on-your-own-machine).
 
 [On your own machine](#on-your-own-machine) · [Seven steps as Sam](#seven-steps-as-sam) · [The four tasks](#the-four-tasks) · [Reports and the API page](#reports-and-the-api-page) · [Bonuses](#bonuses)
 
@@ -224,8 +224,8 @@ cubes. The weather container replays hourly Open-Meteo values for Harrisburg, ta
 internet once it is built.
 
 The page opens without a login because it is a demo. It runs with its own IRIS role instead of `%All`: it can read and write SCO's database and use its cubes, but not manage the server or its users.
-Do not put it on an open network like this. The [online demo](https://last-call.longtail-apps.workers.dev/) is the same image with a gate in front: every visitor gets a
-separate container, only the pages under `/lastcall/` go through, and SCO's own pages, such as the IRIS BI dashboard, stay closed there.
+Do not put it on an open network like this. The online demo of the contest was the same image with a gate in front: every visitor got a
+separate container, only the pages under `/lastcall/` went through, and SCO's own pages, such as the IRIS BI dashboard, stayed closed there.
 
 ### Or with IPM, into an SCO you already run
 
@@ -284,7 +284,7 @@ docker compose exec sco python3 -m unittest discover -s /opt/lastcall/tests
 | Embedded Python | [planner.py](python/lastcall/planner.py), [service.py](python/lastcall/service.py), [load_data.py](python/lastcall/load_data.py), called from [Planner.cls](src/LastCall/Planner.cls) | + |
 | Docker Container Usage | [docker-compose.yml](docker-compose.yml), [Dockerfile](Dockerfile), commands above | + |
 | IPM Package Deployment | [module.xml](module.xml), [install with IPM](#or-with-ipm-into-an-sco-you-already-run), tested on a plain SCO container | + |
-| Online Demo | https://last-call.longtail-apps.workers.dev/ no credentials needed, one private SCO container per visitor | + |
+| Online Demo | Ran during the contest, offline now: no credentials needed, one private SCO container per visitor | + |
 | Implement an InterSystems Community Idea | [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767) Automatically Expose Interactive API Documentation: [LastCall.Docs](src/LastCall/Docs.cls) gives a REST class without its own `OnPreDispatch` the page `/docs` with "Try it" from its own routes and comments. Ours: `/lastcall/docs`. [How it helps Sam](#reports-and-the-api-page) | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #115](https://github.com/intersystems-community/sco-bug-reports/issues/115): `AddBusinessItem` adds the same production item twice and reports success | + |
 | Complete the Survey | Submitted on Dec 21, 2026 | + |
